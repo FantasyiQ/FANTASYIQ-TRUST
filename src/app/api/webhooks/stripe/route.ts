@@ -5,6 +5,7 @@ import { prisma } from '@/lib/prisma';
 import { captureError } from '@/lib/sentry';
 import { notify } from '@/lib/notifications/service';
 import { NotificationType } from '@/lib/notifications/types';
+import { isPlatformOwnedLeague } from '@/lib/dues-payout-guard';
 import type { SubscriptionTier } from '@prisma/client';
 
 const PLAYER_TIERS = new Set<SubscriptionTier>(['PLAYER_PRO', 'PLAYER_ALL_PRO', 'PLAYER_ELITE']);
@@ -262,19 +263,20 @@ export async function POST(request: NextRequest): Promise<Response> {
                                 }),
                                 prisma.leagueDues.findUnique({
                                     where:  { id: duesId },
-                                    select: { buyInAmount: true },
+                                    select: { buyInAmount: true, commissionerId: true },
                                 }),
                             ]);
                             // Idempotent: pay-confirm route may have already written this
                             if (member && dues && member.leagueDuesId === duesId && member.duesStatus !== 'paid') {
                                 const piId = typeof cs.payment_intent === 'string' ? cs.payment_intent : null;
+                                const paymentMethod = isPlatformOwnedLeague(dues.commissionerId) ? 'stripe_direct' : 'stripe_connect_direct';
                                 await prisma.$transaction([
                                     prisma.duesMember.update({
                                         where: { id: memberId },
                                         data: {
                                             duesStatus:           'paid',
                                             paidAt:               new Date(),
-                                            paymentMethod:        'stripe_connect_direct',
+                                            paymentMethod,
                                             stripePaymentId:      piId,
                                             stripePaymentIntentId: piId,
                                         },
@@ -304,18 +306,19 @@ export async function POST(request: NextRequest): Promise<Response> {
                                 }),
                                 prisma.leagueDues.findUnique({
                                     where:  { id: duesId },
-                                    select: { buyInAmount: true },
+                                    select: { buyInAmount: true, commissionerId: true },
                                 }),
                             ]);
                             if (member && dues && member.leagueDuesId === duesId && member.duesStatus !== 'paid') {
                                 const piId = typeof cs.payment_intent === 'string' ? cs.payment_intent : null;
+                                const paymentMethod = isPlatformOwnedLeague(dues.commissionerId) ? 'stripe_on_behalf' : 'stripe_connect_on_behalf';
                                 await prisma.$transaction([
                                     prisma.duesMember.update({
                                         where: { id: memberId },
                                         data: {
                                             duesStatus:            'paid',
                                             paidAt:                new Date(),
-                                            paymentMethod:         'stripe_connect_on_behalf',
+                                            paymentMethod,
                                             stripePaymentId:       cs.id,
                                             stripePaymentIntentId: piId,
                                         },
@@ -351,12 +354,13 @@ export async function POST(request: NextRequest): Promise<Response> {
                             });
                             if (obligation && obligation.status !== 'paid') {
                                 const piId = typeof cs.payment_intent === 'string' ? cs.payment_intent : null;
+                                const paymentMethod = isPlatformOwnedLeague(obligation.leagueDues.commissionerId) ? 'stripe_on_behalf' : 'stripe_connect_on_behalf';
                                 await prisma.futureDuesObligation.update({
                                     where: { id: obligationId },
                                     data: {
                                         status:                'paid',
                                         paidAt:               new Date(),
-                                        paymentMethod:        'stripe_connect_on_behalf',
+                                        paymentMethod,
                                         stripePaymentIntentId: piId,
                                     },
                                 });

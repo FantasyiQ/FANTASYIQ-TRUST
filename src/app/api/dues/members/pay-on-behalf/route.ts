@@ -3,6 +3,7 @@ import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { stripe } from '@/lib/stripe';
 import { checkMutationLimit, getClientIp } from '@/lib/ratelimit';
+import { isPlatformOwnedLeague } from '@/lib/dues-payout-guard';
 
 function appUrl(): string {
     return (() => { const u = process.env.NEXTAUTH_URL ?? process.env.AUTH_URL; if (!u) throw new Error('NEXTAUTH_URL is not configured'); return u; })();
@@ -24,15 +25,19 @@ export async function POST(request: NextRequest): Promise<Response> {
         select: { id: true, email: true, name: true, stripeCustomerId: true, stripeConnectAccountId: true },
     });
     if (!user) return Response.json({ error: 'User not found.' }, { status: 404 });
-    if (!user.stripeConnectAccountId) {
-        return Response.json({ error: "Connect your Stripe account before paying on a member's behalf." }, { status: 409 });
-    }
 
     const dues = await prisma.leagueDues.findUnique({
         where: { id: duesId },
         select: { commissionerId: true, leagueName: true, buyInAmount: true },
     });
     if (!dues || dues.commissionerId !== user.id) return Response.json({ error: 'Forbidden.' }, { status: 403 });
+
+    // FiQ-owned leagues pool dues straight into FiQ's own Stripe balance —
+    // no Connect account needed. Every other commissioner must have one.
+    const poolInPlatformBalance = isPlatformOwnedLeague(dues.commissionerId);
+    if (!poolInPlatformBalance && !user.stripeConnectAccountId) {
+        return Response.json({ error: "Connect your Stripe account before paying on a member's behalf." }, { status: 409 });
+    }
 
     const member = await prisma.duesMember.findUnique({
         where: { id: memberId },
@@ -61,7 +66,7 @@ export async function POST(request: NextRequest): Promise<Response> {
         mode: 'payment',
         payment_intent_data: {
             receipt_email: user.email ?? undefined,
-            transfer_data: { destination: user.stripeConnectAccountId },
+            ...(!poolInPlatformBalance && { transfer_data: { destination: user.stripeConnectAccountId! } }),
         },
         line_items: [{
             quantity: 1,

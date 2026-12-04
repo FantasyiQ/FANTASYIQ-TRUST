@@ -5,7 +5,7 @@ import { stripe } from '@/lib/stripe';
 import { notify } from '@/lib/notifications/service';
 import { NotificationType } from '@/lib/notifications/types';
 import { captureError } from '@/lib/sentry';
-import { getStripeAvailableForLeaguePayout, isAutomatedPayoutAllowed } from '@/lib/dues-payout-guard';
+import { getStripeAvailableForLeaguePayout, isPlatformOwnedLeague } from '@/lib/dues-payout-guard';
 
 export const maxDuration = 300;
 
@@ -69,7 +69,7 @@ export async function GET(request: NextRequest): Promise<Response> {
         const winnerName = item.member.displayName ?? 'Winner';
         const needed     = Math.round(item.amount * 100);
 
-        if (!isAutomatedPayoutAllowed(commissionerId)) {
+        if (!isPlatformOwnedLeague(commissionerId)) {
             await notify({
                 userId:     commissionerId,
                 type:       NotificationType.PAYOUT_FAILED,

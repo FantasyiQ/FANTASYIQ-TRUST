@@ -2,7 +2,7 @@ import type { NextRequest } from 'next/server';
 import { stripe } from '@/lib/stripe';
 import { prisma } from '@/lib/prisma';
 import { auth } from '@/lib/auth';
-import { getStripeAvailableForLeaguePayout, isAutomatedPayoutAllowed } from '@/lib/dues-payout-guard';
+import { getStripeAvailableForLeaguePayout, isPlatformOwnedLeague } from '@/lib/dues-payout-guard';
 
 function appUrl() {
     const u = process.env.NEXTAUTH_URL ?? process.env.AUTH_URL;
@@ -48,7 +48,7 @@ export async function POST(req: NextRequest): Promise<Response> {
         return Response.json({ error: 'Forbidden' }, { status: 403 });
     }
 
-    if (!isAutomatedPayoutAllowed(item.proposal.leagueDues.commissionerId)) {
+    if (!isPlatformOwnedLeague(item.proposal.leagueDues.commissionerId)) {
         return Response.json({ error: 'Automated payouts are not available for this league yet. Please pay this winner directly from your own Stripe Connect account.' }, { status: 403 });
     }
 

@@ -2,7 +2,7 @@ import type { NextRequest } from 'next/server';
 import { stripe } from '@/lib/stripe';
 import { prisma } from '@/lib/prisma';
 import { checkMutationLimit, getClientIp } from '@/lib/ratelimit';
-import { isAutomatedPayoutAllowed } from '@/lib/dues-payout-guard';
+import { isPlatformOwnedLeague } from '@/lib/dues-payout-guard';
 
 function appUrl() {
     const u = process.env.NEXTAUTH_URL ?? process.env.AUTH_URL;
@@ -34,7 +34,7 @@ export async function POST(req: NextRequest): Promise<Response> {
     if (item.status === 'transfer_initiated' || item.status === 'paid_out') {
         return Response.json({ error: 'This payout has already been processed.' }, { status: 400 });
     }
-    if (!isAutomatedPayoutAllowed(item.proposal.leagueDues.commissionerId)) {
+    if (!isPlatformOwnedLeague(item.proposal.leagueDues.commissionerId)) {
         return Response.json({ error: 'Automated payouts are not available for this league yet. Please contact your commissioner.' }, { status: 403 });
     }
 

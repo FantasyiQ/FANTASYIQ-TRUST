@@ -2,7 +2,7 @@ import type { NextRequest } from 'next/server';
 import { stripe } from '@/lib/stripe';
 import { prisma } from '@/lib/prisma';
 import { redirect } from 'next/navigation';
-import { getStripeAvailableForLeaguePayout, isAutomatedPayoutAllowed } from '@/lib/dues-payout-guard';
+import { getStripeAvailableForLeaguePayout, isPlatformOwnedLeague } from '@/lib/dues-payout-guard';
 
 // GET /api/stripe/connect/winner-callback?claimToken=xxx
 // Stripe redirects here after winner completes Express onboarding.
@@ -28,7 +28,7 @@ export async function GET(req: NextRequest): Promise<Response> {
         redirect(`/claim-winnings/${claimToken}?status=already_paid`);
     }
 
-    if (!isAutomatedPayoutAllowed(item.proposal.leagueDues.commissionerId)) {
+    if (!isPlatformOwnedLeague(item.proposal.leagueDues.commissionerId)) {
         redirect(`/claim-winnings/${claimToken}?status=error`);
     }
 

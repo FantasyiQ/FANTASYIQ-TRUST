@@ -3,6 +3,7 @@ import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { stripe } from '@/lib/stripe';
 import { checkMutationLimit, getClientIp } from '@/lib/ratelimit';
+import { isPlatformOwnedLeague } from '@/lib/dues-payout-guard';
 
 function appUrl() {
     return (() => { const u = process.env.NEXTAUTH_URL ?? process.env.AUTH_URL; if (!u) throw new Error('NEXTAUTH_URL is not configured'); return u; })();
@@ -41,12 +42,23 @@ export async function POST(
         return Response.json({ error: 'Commissioners use Record Cash Received.' }, { status: 403 });
     }
 
-    const commissioner = await prisma.user.findUnique({
-        where:  { id: dues.commissionerId },
-        select: { stripeConnectAccountId: true },
-    });
-    if (!commissioner?.stripeConnectAccountId) {
-        return Response.json({ error: "This league's commissioner hasn't connected their Stripe account yet." }, { status: 409 });
+    // FiQ-owned leagues: the charge lands straight in FiQ's own platform
+    // Stripe balance and sits there until winnings are paid out — no Connect
+    // account involved, since FiQ is both the platform and the commissioner.
+    // Every other commissioner's dues must route to their own Connect
+    // account (FiQ isn't a licensed money transmitter for third parties).
+    const poolInPlatformBalance = isPlatformOwnedLeague(dues.commissionerId);
+
+    let commissionerConnectAccountId: string | null = null;
+    if (!poolInPlatformBalance) {
+        const commissioner = await prisma.user.findUnique({
+            where:  { id: dues.commissionerId },
+            select: { stripeConnectAccountId: true },
+        });
+        if (!commissioner?.stripeConnectAccountId) {
+            return Response.json({ error: "This league's commissioner hasn't connected their Stripe account yet." }, { status: 409 });
+        }
+        commissionerConnectAccountId = commissioner.stripeConnectAccountId;
     }
 
     const member = await prisma.duesMember.findFirst({
@@ -85,7 +97,7 @@ export async function POST(
         mode: 'payment',
         payment_intent_data: {
             receipt_email: user.email ?? undefined,
-            transfer_data: { destination: commissioner.stripeConnectAccountId },
+            ...(commissionerConnectAccountId && { transfer_data: { destination: commissionerConnectAccountId } }),
         },
         line_items: [{
             quantity: 1,

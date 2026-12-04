@@ -139,6 +139,10 @@
     {
       "path": "/api/cron/payout-retry",
       "schedule": "0 * * * *"
+    },
+    {
+      "path": "/api/cron/platform-payout",
+      "schedule": "0 9 * * *"
     }
   ]
 }

@@ -44,15 +44,20 @@ export async function getStripeAvailableForLeaguePayout(leagueDuesId: string): P
     return Math.max(0, stripeCollected - alreadyPaidOut);
 }
 
-// FiQ isn't a licensed money transmitter — the automated claim-link payout
-// flow (winner-onboard/winner-callback/winner-retry/payout-retry cron) draws
-// from FiQ's own platform Stripe balance, which is only acceptable for
-// leagues the platform owner personally commissions. Any other commissioner's
-// dues already route straight to their own Connect account (transfer_data.
-// destination) and never touch FiQ's balance — paying their winners out is
-// their own responsibility, not something FiQ's automation should attempt.
-// Deny by default if PLATFORM_OWNER_USER_ID isn't configured.
-export function isAutomatedPayoutAllowed(commissionerId: string): boolean {
+// FiQ isn't a licensed money transmitter, so FiQ's own platform Stripe
+// balance may only ever hold money for leagues the platform owner personally
+// commissions — never a third-party commissioner's dues. This single check
+// gates both directions of that boundary:
+//   - Dues collection: whether a league's checkout session is allowed to
+//     skip transfer_data.destination and let the charge land in FiQ's own
+//     balance (pay/route.ts, members & future-dues pay-on-behalf routes).
+//   - Payouts: whether the automated claim-link flow may transfer out of
+//     FiQ's own balance for this league (winner-onboard/winner-callback/
+//     winner-retry/payout-retry cron).
+// Every other commissioner's dues must route straight to their own Connect
+// account and are their own responsibility to pay out. Deny by default if
+// PLATFORM_OWNER_USER_ID isn't configured.
+export function isPlatformOwnedLeague(commissionerId: string): boolean {
     const ownerId = process.env.PLATFORM_OWNER_USER_ID;
     return !!ownerId && commissionerId === ownerId;
 }
