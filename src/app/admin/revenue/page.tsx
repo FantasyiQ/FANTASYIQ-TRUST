@@ -224,14 +224,25 @@ export default async function AdminRevenuePage() {
     const directPayCount   = selfPayCount - stripeOnBehalfCount;
     const totalPaidMembers = selfPayCount;
 
-    // Stripe processing: 2.9% of gross + $0.30 per transaction
-    const estStripeFees     = totalDuesCollected * 0.029 + totalPaidMembers * 0.30;
-    // Stripe Connect payout fee: 1.5% on gross pot (charged at payout time)
-    const totalPayoutFeeEst = totalDuesCollected * 0.015;
+    // totalDuesCollected (potTotal) includes manual/cash payments, which never
+    // touch Stripe and incur no Stripe fees. Fee math must be based on the
+    // Stripe-only subset — l._count.members already excludes manual payments
+    // (see query above), so count × buyIn per league gives the real Stripe gross.
+    const stripeDuesCollected = leaguesWithDues.reduce((sum, l) => sum + l._count.members * l.buyInAmount, 0);
+    const cashDuesCollected   = totalDuesCollected - stripeDuesCollected;
+
+    // Stripe processing: 2.9% of Stripe-collected gross + $0.30 per transaction
+    const estStripeFees     = stripeDuesCollected * 0.029 + totalPaidMembers * 0.30;
+    // Stripe Connect payout fee: 1.5% on Stripe-collected gross (charged at payout time) —
+    // cash dues are never transferred via Stripe, so they never incur this fee.
+    const totalPayoutFeeEst = stripeDuesCollected * 0.015;
     const totalDuesExpenses = estStripeFees + totalPayoutFeeEst;
     const netToWinnersEst   = totalDuesCollected - totalDuesExpenses;
-    // Remaining payout fees on escrow still held
-    const estPayoutFees     = stillInEscrow * 0.015;
+    // Payouts can only ever transfer out of Stripe, so alreadyPaidOut necessarily
+    // came from the Stripe-held portion — cash dues are held by commissioners directly.
+    const stripeStillInEscrow = Math.max(0, stripeDuesCollected - alreadyPaidOut);
+    // Remaining payout fees on Stripe-held escrow still held
+    const estPayoutFees     = stripeStillInEscrow * 0.015;
 
     // ── Breakdown maps ───────────────────────────────────────────────────────
 
@@ -478,13 +489,13 @@ export default async function AdminRevenuePage() {
                     <FlowBox
                         label="Gross Dues Collected"
                         amount={fmt2(totalDuesCollected)}
-                        sublabel={`${totalPaidMembers} Stripe transactions · ${directPayCount} self-pay · ${stripeOnBehalfCount} commissioner on-behalf`}
+                        sublabel={`${fmt2(stripeDuesCollected)} via Stripe (${totalPaidMembers} txns · ${directPayCount} self-pay · ${stripeOnBehalfCount} on-behalf)${cashDuesCollected > 0 ? ` + ${fmt2(cashDuesCollected)} manual/cash` : ''}`}
                         variant="start"
                     />
 
                     <FlowDeduction
                         label="Stripe Processing Fee"
-                        formula={`2.9% × ${fmt2(totalDuesCollected)} + $0.30 × ${totalPaidMembers} txns`}
+                        formula={`2.9% × ${fmt2(stripeDuesCollected)} + $0.30 × ${totalPaidMembers} txns`}
                         amount={fmt2(estStripeFees)}
                     />
 
@@ -496,7 +507,7 @@ export default async function AdminRevenuePage() {
 
                     <FlowDeduction
                         label="Stripe Payout Fee (est.)"
-                        formula={`1.5% × ${fmt2(totalDuesCollected)} gross pot · charged when funds transfer to winners`}
+                        formula={`1.5% × ${fmt2(stripeDuesCollected)} Stripe-collected pot · charged when funds transfer to winners`}
                         amount={fmt2(totalPayoutFeeEst)}
                     />
 
@@ -549,7 +560,7 @@ export default async function AdminRevenuePage() {
                     <div className="bg-gray-900 border border-gray-800 rounded-xl p-4 text-center">
                         <p className="text-[10px] text-gray-500 font-semibold uppercase tracking-wider mb-2">Payout Fees (est.)</p>
                         <p className="text-2xl font-black text-red-400 tabular-nums">{fmt2(totalPayoutFeeEst)}</p>
-                        <p className="text-[10px] text-gray-600 mt-1.5">1.5% of gross pot</p>
+                        <p className="text-[10px] text-gray-600 mt-1.5">1.5% of Stripe-collected pot</p>
                     </div>
                     <div className="bg-red-950/20 border border-red-900/30 rounded-xl p-4 text-center">
                         <p className="text-[10px] text-red-400/70 font-semibold uppercase tracking-wider mb-2">Total Dues Expenses</p>
@@ -568,8 +579,9 @@ export default async function AdminRevenuePage() {
 
                     <div className="bg-amber-950/30 border border-amber-800/40 rounded-xl px-5 py-4 text-sm text-amber-300">
                         <span className="font-bold">Safe to transfer out of Stripe:</span>{' '}
-                        subscription revenue only. Leave <span className="font-bold">{fmt(stillInEscrow)}</span> in Stripe until all payouts clear
-                        {stillInEscrow > 0 && ` — est. ${fmt2(estPayoutFees)} in remaining payout fees will be deducted automatically`}.
+                        subscription revenue only. Leave <span className="font-bold">{fmt(stripeStillInEscrow)}</span> in Stripe until all payouts clear
+                        {stripeStillInEscrow > 0 && ` — est. ${fmt2(estPayoutFees)} in remaining payout fees will be deducted automatically`}
+                        {cashDuesCollected > 0 && ` (${fmt(cashDuesCollected)} of the ${fmt(stillInEscrow)} pot is cash already held by commissioners — never in Stripe)`}.
                     </div>
                 </div>
 
