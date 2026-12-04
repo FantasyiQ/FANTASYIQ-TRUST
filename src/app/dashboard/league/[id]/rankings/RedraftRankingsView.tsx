@@ -1,8 +1,9 @@
 'use client';
 
 import { useState, useMemo } from 'react';
-import { TeamRankingsTable, PowerRankingsTable } from '@/components/league/LeagueRankingsView';
+import { TeamRankingsTable, PowerRankingsTable, PlayoffOddsTable } from '@/components/league/LeagueRankingsView';
 import type { TeamRankingRow, PowerRankingRow } from '@/lib/league/getLeagueRankings';
+import type { TeamPlayoffOdds } from '@/lib/league/playoffOdds';
 
 const POS_COLORS: Record<string, string> = {
     QB:  'bg-red-900/40 text-red-300 border-red-800',
@@ -22,7 +23,7 @@ const INJURY_COLORS: Record<string, string> = {
 
 const POSITIONS = ['All', 'QB', 'RB', 'WR', 'TE', 'K', 'DEF'];
 
-type Tab = 'players' | 'teams' | 'power';
+type Tab = 'players' | 'teams' | 'power' | 'playoffs';
 
 interface PlayerRow {
     playerId:       string;
@@ -167,9 +168,10 @@ interface Props {
     teamRankings:       TeamRankingRow[];
     powerRankings:      PowerRankingRow[];
     lastSeasonRankings: boolean;
+    playoffOdds:        TeamPlayoffOdds[] | null;
 }
 
-export default function RedraftRankingsView({ players, leagueName, season, teamRankings, powerRankings, lastSeasonRankings }: Props) {
+export default function RedraftRankingsView({ players, leagueName, season, teamRankings, powerRankings, lastSeasonRankings, playoffOdds }: Props) {
     const [tab, setTab] = useState<Tab>('players');
     const preseason = powerRankings.every(r => r.wins === 0 && r.losses === 0);
 
@@ -177,6 +179,7 @@ export default function RedraftRankingsView({ players, leagueName, season, teamR
         { key: 'players' as Tab, label: 'Players' },
         { key: 'teams'   as Tab, label: 'Teams' },
         { key: 'power'   as Tab, label: 'Power' },
+        ...(playoffOdds && playoffOdds.length > 0 ? [{ key: 'playoffs' as Tab, label: 'Playoffs' }] : []),
     ];
 
     return (
@@ -223,6 +226,9 @@ export default function RedraftRankingsView({ players, leagueName, season, teamR
                 )}
                 {tab === 'power' && (
                     <PowerRankingsTable rankings={powerRankings} preseason={preseason} lastSeasonRankings={lastSeasonRankings} />
+                )}
+                {tab === 'playoffs' && playoffOdds && (
+                    <PlayoffOddsTable odds={playoffOdds} />
                 )}
             </div>
         </div>

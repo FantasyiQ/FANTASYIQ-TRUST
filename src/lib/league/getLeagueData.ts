@@ -25,7 +25,7 @@ export async function getLeagueData(id: string): Promise<LeagueData> {
     const [league, dbUser] = await Promise.all([
         prisma.league.findUnique({
             where:  { id },
-            select: { id: true, userId: true, leagueId: true, leagueName: true, season: true, sleeperUserId: true, platform: true, playoffWeekStart: true, champWeek: true, assignedPlanType: true },
+            select: { id: true, userId: true, leagueId: true, leagueName: true, season: true, sleeperUserId: true, platform: true, playoffWeekStart: true, champWeek: true, playoffTeams: true, assignedPlanType: true },
         }),
         prisma.user.findUnique({
             where:  { id: session.user.id },
@@ -40,7 +40,7 @@ export async function getLeagueData(id: string): Promise<LeagueData> {
     // (or if the initial sync pre-dated this field) the DB may still be null.
     // Rather than forcing the commissioner to manually save every time, we fetch
     // from Sleeper once and write the values so the card shows "Configured".
-    if (league.platform === 'sleeper' && (league.playoffWeekStart === null || league.champWeek === null)) {
+    if (league.platform === 'sleeper' && (league.playoffWeekStart === null || league.champWeek === null || league.playoffTeams === null)) {
         try {
             const sleeperLeague   = await getLeague(league.leagueId);
             const playoffWeekStart = sleeperLeague.settings?.playoff_week_start ?? null;
@@ -53,7 +53,7 @@ export async function getLeagueData(id: string): Promise<LeagueData> {
             if (playoffWeekStart && champWeek) {
                 await prisma.league.update({
                     where: { id: league.id },
-                    data:  { playoffWeekStart, champWeek },
+                    data:  { playoffWeekStart, champWeek, playoffTeams },
                 });
                 league.playoffWeekStart = playoffWeekStart;
                 league.champWeek        = champWeek;

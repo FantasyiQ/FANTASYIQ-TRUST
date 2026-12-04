@@ -52,6 +52,7 @@ export async function POST(request: NextRequest): Promise<Response> {
                 sleeperUserId,
                 ...(playoffWeekStart !== null && { playoffWeekStart }),
                 ...(champWeek        !== null && { champWeek }),
+                playoffTeams:     playoffTeams,
                 lastSyncedAt:     new Date(),
             };
         };

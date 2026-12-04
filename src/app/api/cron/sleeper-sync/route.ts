@@ -65,6 +65,7 @@ async function syncLeague(
                     draftType,
                     ...(playoffWeekStart !== null && { playoffWeekStart }),
                     ...(champWeek        !== null && { champWeek }),
+                    playoffTeams: playoffTeams,
                     lastSyncedAt: new Date(),
                 },
             });

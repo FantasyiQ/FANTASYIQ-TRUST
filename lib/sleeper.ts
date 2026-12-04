@@ -312,6 +312,28 @@ export async function getLeagueMatchups(leagueId: string, week: number): Promise
     return sleeperFetch<SleeperMatchup[]>(`/league/${leagueId}/matchups/${week}`, 0);
 }
 
+/**
+ * Fetches every remaining regular-season week's real matchup pairings in one
+ * shot — Sleeper generates the full schedule up front, so future weeks are
+ * already available, not just the current one. A single week's fetch
+ * failing (bye in the schedule, transient Sleeper error) returns [] for
+ * that week rather than failing the whole range, matching the resilience
+ * of the inline-fetch pattern used elsewhere for the current week alone.
+ */
+export async function getRemainingSeasonMatchups(
+    leagueId: string,
+    fromWeek: number,
+    toWeek:   number,
+): Promise<Record<number, SleeperMatchup[]>> {
+    const weeks = Array.from({ length: Math.max(0, toWeek - fromWeek + 1) }, (_, i) => fromWeek + i);
+    const results = await Promise.all(
+        weeks.map(week => getLeagueMatchups(leagueId, week).catch(() => [] as SleeperMatchup[])),
+    );
+    const out: Record<number, SleeperMatchup[]> = {};
+    weeks.forEach((week, i) => { out[week] = results[i]; });
+    return out;
+}
+
 export interface SleeperDraft {
     draft_id:    string;
     league_id:   string;

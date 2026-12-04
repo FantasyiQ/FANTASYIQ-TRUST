@@ -12,6 +12,7 @@ import { calculatePreciseAge } from '@/lib/calculateAge';
 import { computeRealRedraftBoard } from '@/lib/rankings/realRedraftBoard';
 import { STANDARD_SCORING } from '@/lib/rankings/leagueScoringPoints';
 import { getRedraftTeamRankings } from '@/lib/league/getRedraftTeamRankings';
+import { computePlayoffOdds } from '@/lib/league/playoffOdds';
 import RedraftRankingsView from './RedraftRankingsView';
 
 export default async function RankingsPage({ params }: { params: Promise<{ id: string }> }) {
@@ -51,9 +52,10 @@ export default async function RankingsPage({ params }: { params: Promise<{ id: s
         // scoring yet (Yahoo/NFL), so the board is never simply blank.
         const scoringSettings = (league?.scoringSettings as Record<string, number> | null) ?? STANDARD_SCORING;
         const rosterPositions = (league?.rosterPositions as string[] | null) ?? [];
-        const [players, redraftRankings] = await Promise.all([
+        const [players, redraftRankings, playoffOdds] = await Promise.all([
             computeRealRedraftBoard(scoringSettings, rosterPositions, league?.totalRosters ?? 12),
             getRedraftTeamRankings(id),
+            computePlayoffOdds(id),
         ]);
 
         return (
@@ -77,15 +79,19 @@ export default async function RankingsPage({ params }: { params: Promise<{ id: s
                 teamRankings={redraftRankings.teamRankings}
                 powerRankings={redraftRankings.powerRankings}
                 lastSeasonRankings={false}
+                playoffOdds={playoffOdds}
             />
         );
     }
 
-    const data = await getLeagueRankings(id);
+    const [data, playoffOdds] = await Promise.all([
+        getLeagueRankings(id),
+        computePlayoffOdds(id),
+    ]);
     return (
         <div className="space-y-4">
             <BackToOverview leagueId={id} />
-            <LeagueRankingsView {...data} />
+            <LeagueRankingsView {...data} playoffOdds={playoffOdds} />
         </div>
     );
 }

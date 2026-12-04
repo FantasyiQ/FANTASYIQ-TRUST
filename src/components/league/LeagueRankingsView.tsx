@@ -2,9 +2,10 @@
 
 import { useState, useMemo } from 'react';
 import type { LeagueRankingsData, PlayerRankingRow, TeamRankingRow, PowerRankingRow } from '@/lib/league/getLeagueRankings';
+import type { TeamPlayoffOdds } from '@/lib/league/playoffOdds';
 import { normalizePosition } from '@/lib/draft/context';
 
-type Tab = 'players' | 'teams' | 'power';
+type Tab = 'players' | 'teams' | 'power' | 'playoffs';
 
 const TIER_COLORS: Record<string, string> = {
     Elite:   'text-[#D4AF37]',
@@ -254,6 +255,47 @@ export function PowerRankingsTable({ rankings, preseason, lastSeasonRankings }: 
     );
 }
 
+export function PlayoffOddsTable({ odds }: { odds: TeamPlayoffOdds[] }) {
+    return (
+        <div className="overflow-x-auto">
+            <div className="px-6 py-2 border-b border-gray-800 text-xs text-gray-500">
+                Simulated from your league&apos;s real remaining schedule, FiQ projections, and each team&apos;s best possible lineup each week &middot; 10,000 trials
+            </div>
+            <table className="w-full text-sm">
+                <thead>
+                    <tr className="text-gray-500 text-left border-b border-gray-800">
+                        <th className="px-4 py-3 font-medium w-10">#</th>
+                        <th className="px-3 py-3 font-medium">Team</th>
+                        <th className="px-3 py-3 font-medium text-right">W-L</th>
+                        <th className="px-3 py-3 font-medium text-right">PF</th>
+                        <th className="px-3 py-3 font-medium text-right">Proj Rem PPG</th>
+                        <th className="px-3 py-3 font-medium text-right">Avg Seed</th>
+                        <th className="px-3 py-3 font-medium text-right">Make Playoffs</th>
+                        <th className="px-4 py-3 font-medium text-right">Championship</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {odds.map((t, i) => (
+                        <tr key={t.rosterId} className="border-b border-gray-800/50 last:border-0 hover:bg-gray-800/20 transition-colors">
+                            <td className="px-4 py-2.5 text-gray-600 text-xs">{i + 1}</td>
+                            <td className="px-3 py-2.5">
+                                <div className="text-white font-medium">{t.teamName}</div>
+                                {t.username && <div className="text-gray-600 text-xs">{t.username}</div>}
+                            </td>
+                            <td className="px-3 py-2.5 text-right text-gray-300">{t.currentWins}–{t.currentLosses}</td>
+                            <td className="px-3 py-2.5 text-right text-gray-400">{t.currentFpts.toFixed(2)}</td>
+                            <td className="px-3 py-2.5 text-right text-gray-400">{t.projRemainingPpg.toFixed(1)}</td>
+                            <td className="px-3 py-2.5 text-right text-gray-400">{t.avgFinalSeed.toFixed(1)}</td>
+                            <td className="px-3 py-2.5 text-right font-semibold text-blue-300">{t.makePlayoffsPct.toFixed(1)}%</td>
+                            <td className="px-4 py-2.5 text-right font-bold text-[#D4AF37]">{t.champPct.toFixed(1)}%</td>
+                        </tr>
+                    ))}
+                </tbody>
+            </table>
+        </div>
+    );
+}
+
 // ── LeagueRankingsView — named export, state passed as props ──────────────────
 
 export function LeagueRankingsView({
@@ -268,12 +310,14 @@ export function LeagueRankingsView({
     position,
     onSearch,
     onPosition,
+    playoffOdds,
 }: LeagueRankingsData & {
-    preseason:  boolean;
-    search:     string;
-    position:   string;
-    onSearch:   (v: string) => void;
-    onPosition: (v: string) => void;
+    preseason:   boolean;
+    search:      string;
+    position:    string;
+    onSearch:    (v: string) => void;
+    onPosition:  (v: string) => void;
+    playoffOdds: TeamPlayoffOdds[] | null;
 }) {
     const [tab, setTab] = useState<Tab>('players');
 
@@ -281,6 +325,7 @@ export function LeagueRankingsView({
         { key: 'players' as Tab, label: 'Players' },
         { key: 'teams'   as Tab, label: 'Teams' },
         { key: 'power'   as Tab, label: 'Power' },
+        ...(playoffOdds && playoffOdds.length > 0 ? [{ key: 'playoffs' as Tab, label: 'Playoffs' }] : []),
     ];
 
     return (
@@ -323,13 +368,16 @@ export function LeagueRankingsView({
             {tab === 'power' && (
                 <PowerRankingsTable rankings={powerRankings} preseason={preseason} lastSeasonRankings={lastSeasonRankings} />
             )}
+            {tab === 'playoffs' && playoffOdds && (
+                <PlayoffOddsTable odds={playoffOdds} />
+            )}
         </div>
     );
 }
 
 // ── Default export — owns search/position state, rendered by the page ─────────
 
-export default function LeagueRankingsClient(props: LeagueRankingsData) {
+export default function LeagueRankingsClient(props: LeagueRankingsData & { playoffOdds: TeamPlayoffOdds[] | null }) {
     const [search,   setSearch]   = useState('');
     const [position, setPosition] = useState('All');
 
