@@ -2,6 +2,7 @@ import type { NextRequest } from 'next/server';
 import { redirect } from 'next/navigation';
 import { prisma } from '@/lib/prisma';
 import { stripe } from '@/lib/stripe';
+import { isPlatformOwnedLeague } from '@/lib/dues-payout-guard';
 
 export async function GET(request: NextRequest): Promise<never> {
     const { searchParams } = request.nextUrl;
@@ -34,12 +35,13 @@ export async function GET(request: NextRequest): Promise<never> {
 
             if (obligation && obligation.status !== 'paid') {
                 const piId = typeof cs.payment_intent === 'string' ? cs.payment_intent : null;
+                const paymentMethod = isPlatformOwnedLeague(obligation.leagueDues.commissionerId) ? 'stripe_on_behalf' : 'stripe_connect_on_behalf';
                 await prisma.futureDuesObligation.update({
                     where: { id: obligationId },
                     data: {
                         status:               'paid',
                         paidAt:               new Date(),
-                        paymentMethod:        'stripe_connect_on_behalf',
+                        paymentMethod,
                         stripePaymentIntentId: piId,
                     },
                 });

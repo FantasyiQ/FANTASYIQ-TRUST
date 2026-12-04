@@ -1,22 +1,25 @@
 export const dynamic = 'force-dynamic';
 
 import { prisma } from '@/lib/prisma';
+import { COMMISSIONER_PRICING } from '@/lib/stripe';
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
 const CURRENT_YEAR = String(new Date().getFullYear());
 const LAST_YEAR    = String(new Date().getFullYear() - 1);
 
-type TeamSize = 8 | 10 | 12 | 14 | 16 | 32;
-const COMM_PRICES: Record<TeamSize, [number, number, number]> = {
-    8: [54.99, 64.99, 74.99], 10: [64.99, 74.99, 84.99], 12: [74.99, 84.99, 94.99],
-    14: [84.99, 94.99, 104.99], 16: [94.99, 104.99, 114.99], 32: [174.99, 184.99, 194.99],
+// Sourced from COMMISSIONER_PRICING — the same catalog checkout and the
+// pricing page use. Never hand-roll a second pricing table (confirmed
+// 2026-12-04: this file's old hardcoded table was a full tier off from every
+// real live Stripe price, same bug as admin/revenue/page.tsx had).
+const TIER_KEY: Record<string, keyof typeof COMMISSIONER_PRICING> = {
+    COMMISSIONER_PRO: 'pro', COMMISSIONER_ALL_PRO: 'all_pro', COMMISSIONER_ELITE: 'elite',
 };
-const TIER_INDEX: Record<string, number> = { COMMISSIONER_PRO: 0, COMMISSIONER_ALL_PRO: 1, COMMISSIONER_ELITE: 2 };
 function commPrice(tier: string, leagueSize: number | null): number {
     if (!leagueSize) return 0;
-    const prices = COMM_PRICES[leagueSize as TeamSize];
-    return prices ? prices[TIER_INDEX[tier] ?? 0] : 0;
+    const key   = TIER_KEY[tier];
+    const sizes = key ? COMMISSIONER_PRICING[key].sizes as Record<number, number> : undefined;
+    return sizes?.[leagueSize] ?? 0;
 }
 function fmtCurrency(n: number) {
     return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(n);

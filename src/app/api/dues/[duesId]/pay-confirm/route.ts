@@ -4,6 +4,7 @@ import { prisma } from '@/lib/prisma';
 import { stripe } from '@/lib/stripe';
 import { notify } from '@/lib/notifications/service';
 import { NotificationType } from '@/lib/notifications/types';
+import { isPlatformOwnedLeague } from '@/lib/dues-payout-guard';
 
 // GET /api/dues/[duesId]/pay-confirm
 // Belt-and-suspenders fulfillment after Stripe Checkout. The webhook handles
@@ -56,13 +57,14 @@ export async function GET(
                     select: { buyInAmount: true, leagueName: true, commissionerId: true },
                 });
                 if (dues) {
+                    const paymentMethod = isPlatformOwnedLeague(dues.commissionerId) ? 'stripe_direct' : 'stripe_connect_direct';
                     await prisma.$transaction([
                         prisma.duesMember.update({
                             where: { id: memberId },
                             data: {
                                 duesStatus:      'paid',
                                 paidAt:          new Date(),
-                                paymentMethod:   'stripe_connect_direct',
+                                paymentMethod,
                                 stripePaymentId: typeof cs.payment_intent === 'string' ? cs.payment_intent : null,
                                 stripeReceiptUrl: receiptUrl,
                             },
