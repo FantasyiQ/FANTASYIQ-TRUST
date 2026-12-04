@@ -5,7 +5,7 @@ import { stripe } from '@/lib/stripe';
 import { notify } from '@/lib/notifications/service';
 import { NotificationType } from '@/lib/notifications/types';
 import { captureError } from '@/lib/sentry';
-import { getStripeAvailableForLeaguePayout } from '@/lib/dues-payout-guard';
+import { getStripeAvailableForLeaguePayout, isAutomatedPayoutAllowed } from '@/lib/dues-payout-guard';
 
 export const maxDuration = 300;
 
@@ -68,6 +68,21 @@ export async function GET(request: NextRequest): Promise<Response> {
         const { leagueName, commissionerId } = item.proposal.leagueDues;
         const winnerName = item.member.displayName ?? 'Winner';
         const needed     = Math.round(item.amount * 100);
+
+        if (!isAutomatedPayoutAllowed(commissionerId)) {
+            await notify({
+                userId:     commissionerId,
+                type:       NotificationType.PAYOUT_FAILED,
+                title:      'Automated payout not available',
+                body:       `${winnerName}'s payout for ${leagueName} ($${item.amount.toFixed(2)}) must be sent directly from your own Stripe Connect account — automated payouts aren't available for this league.`,
+                inApp:      true,
+                email:      true,
+                throttleMs: 0,
+                data:       { itemId: item.id, leagueName, winnerName },
+            }).catch(err => captureError(err, { context: 'payout-retry automation not allowed', itemId: item.id }));
+            skipped++;
+            continue;
+        }
 
         if (available < needed) {
             await notify({

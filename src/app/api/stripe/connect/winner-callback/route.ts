@@ -2,7 +2,7 @@ import type { NextRequest } from 'next/server';
 import { stripe } from '@/lib/stripe';
 import { prisma } from '@/lib/prisma';
 import { redirect } from 'next/navigation';
-import { getStripeAvailableForLeaguePayout } from '@/lib/dues-payout-guard';
+import { getStripeAvailableForLeaguePayout, isAutomatedPayoutAllowed } from '@/lib/dues-payout-guard';
 
 // GET /api/stripe/connect/winner-callback?claimToken=xxx
 // Stripe redirects here after winner completes Express onboarding.
@@ -17,7 +17,7 @@ export async function GET(req: NextRequest): Promise<Response> {
         where:   { winnerClaimToken: claimToken },
         include: {
             member:     { select: { id: true, stripeConnectAccountId: true } },
-            proposal:   { include: { leagueDues: { select: { id: true, leagueName: true } } } },
+            proposal:   { include: { leagueDues: { select: { id: true, leagueName: true, commissionerId: true } } } },
             payoutSpot: { select: { label: true } },
         },
     });
@@ -26,6 +26,10 @@ export async function GET(req: NextRequest): Promise<Response> {
 
     if (item.status === 'transfer_initiated' || item.status === 'paid_out') {
         redirect(`/claim-winnings/${claimToken}?status=already_paid`);
+    }
+
+    if (!isAutomatedPayoutAllowed(item.proposal.leagueDues.commissionerId)) {
+        redirect(`/claim-winnings/${claimToken}?status=error`);
     }
 
     const winnerAccountId = item.member.stripeConnectAccountId;
