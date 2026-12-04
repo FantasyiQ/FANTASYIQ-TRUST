@@ -2,6 +2,7 @@ export const dynamic = 'force-dynamic';
 
 import { prisma } from '@/lib/prisma';
 import { stripe, COMMISSIONER_PRICING } from '@/lib/stripe';
+import { STRIPE_PAYOUT_FEE_RATE } from '@/lib/dues-payout-guard';
 
 // ── Pricing tables ────────────────────────────────────────────────────────────
 // Sourced from COMMISSIONER_PRICING (the same catalog checkout/the pricing page
@@ -228,14 +229,14 @@ export default async function AdminRevenuePage() {
     const estStripeFees     = stripeDuesCollected * 0.029 + totalPaidMembers * 0.30;
     // Stripe Connect payout fee: 1.5% on Stripe-collected gross (charged at payout time) —
     // cash dues are never transferred via Stripe, so they never incur this fee.
-    const totalPayoutFeeEst = stripeDuesCollected * 0.015;
+    const totalPayoutFeeEst = stripeDuesCollected * STRIPE_PAYOUT_FEE_RATE;
     const totalDuesExpenses = estStripeFees + totalPayoutFeeEst;
     const netToWinnersEst   = totalDuesCollected - totalDuesExpenses;
     // Payouts can only ever transfer out of Stripe, so alreadyPaidOut necessarily
     // came from the Stripe-held portion — cash dues are held by commissioners directly.
     const stripeStillInEscrow = Math.max(0, stripeDuesCollected - alreadyPaidOut);
     // Remaining payout fees on Stripe-held escrow still held
-    const estPayoutFees     = stripeStillInEscrow * 0.015;
+    const estPayoutFees     = stripeStillInEscrow * STRIPE_PAYOUT_FEE_RATE;
 
     // ── Breakdown maps ───────────────────────────────────────────────────────
 

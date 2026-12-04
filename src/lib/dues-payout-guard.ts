@@ -1,5 +1,13 @@
 import { prisma } from '@/lib/prisma';
 
+// Est. Stripe Connect payout fee, charged when funds transfer to winners —
+// not yet deducted from the balance at collection time, so anything sweeping
+// money OUT of Stripe (e.g. the daily platform-payout cron) must hold this
+// much extra back on top of the gross dues owed, or it can drain the balance
+// to exactly "gross owed" with zero cushion for this fee. Single source of
+// truth — also used by admin/revenue's fee breakdown.
+export const STRIPE_PAYOUT_FEE_RATE = 0.015;
+
 // The platform-wide Stripe balance check alone can't tell one league's real
 // Stripe money apart from another league's — or from cash/Venmo dues that
 // were only ever logged in FiQ's ledger (collectedAmount) and never actually
