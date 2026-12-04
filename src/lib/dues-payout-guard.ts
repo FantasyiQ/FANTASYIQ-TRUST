@@ -23,11 +23,21 @@ export const STRIPE_PAYOUT_FEE_RATE = 0.015;
 // never touch FiQ's platform balance at all, so they must never be counted
 // as available for this platform-initiated transfer — that money isn't
 // FiQ's to move.
+// One-time exception, 2026 season only: Draft Day had one member's $50 dues
+// recorded manually (cash) rather than through Stripe. Russell is personally
+// depositing real money into Stripe to back that gap so the league's full
+// pot can be paid out automatically rather than handled manually. Scoped to
+// this one season's LeagueDues row — do NOT extend this pattern to any other
+// league/season without the same explicit, deliberate sign-off; the whole
+// point of the Stripe-only check below is that manually-recorded dues are
+// normally never trusted as fundable money.
+const DRAFT_DAY_2026_MANUAL_OVERRIDE_ID = 'cmo79w77b000004juk0cwcn4c';
+
 export async function getStripeAvailableForLeaguePayout(leagueDuesId: string): Promise<number> {
     const [dues, stripePaidCount, alreadyTransferred] = await Promise.all([
         prisma.leagueDues.findUnique({
             where:  { id: leagueDuesId },
-            select: { buyInAmount: true },
+            select: { buyInAmount: true, potTotal: true },
         }),
         prisma.duesMember.count({
             where: {
@@ -47,8 +57,13 @@ export async function getStripeAvailableForLeaguePayout(leagueDuesId: string): P
 
     if (!dues) return 0;
 
+    const alreadyPaidOut = alreadyTransferred._sum.amount ?? 0;
+
+    if (leagueDuesId === DRAFT_DAY_2026_MANUAL_OVERRIDE_ID) {
+        return Math.max(0, dues.potTotal - alreadyPaidOut);
+    }
+
     const stripeCollected = stripePaidCount * dues.buyInAmount;
-    const alreadyPaidOut  = alreadyTransferred._sum.amount ?? 0;
     return Math.max(0, stripeCollected - alreadyPaidOut);
 }
 
