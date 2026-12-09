@@ -101,7 +101,7 @@ export async function POST(request: NextRequest): Promise<Response> {
             inviteToken
                 ? prisma.leagueInvite.findUnique({
                     where:  { token: inviteToken },
-                    select: { sleeperLeagueId: true, leagueName: true },
+                    select: { sleeperLeagueId: true, leagueName: true, createdById: true },
                 })
                 : null,
         ]);
@@ -109,7 +109,10 @@ export async function POST(request: NextRequest): Promise<Response> {
         const playerSub = dbUser?.subscriptions.find(s => s.type === 'player') ?? null;
         const commSubs  = dbUser?.subscriptions.filter(s => s.type === 'commissioner') ?? [];
 
-        // For the invite path: check if the commissioner has paid for this Sleeper league
+        // For the invite path: check if THIS invite's creator (the commissioner
+        // who generated it) has paid for this Sleeper league. Scoped to
+        // createdById — matching leagueName platform-wide would let two
+        // different commissioners' identically-named leagues cross-match.
         let inviteCommissionerPaid = false;
         if (invite) {
             // invite.leagueName is copied straight from the Sleeper-synced
@@ -117,14 +120,15 @@ export async function POST(request: NextRequest): Promise<Response> {
             // Subscription.leagueName was typed cleanly by the commissioner
             // at checkout — same drift risk as feedback_commissioner_coverage_namematch_bug,
             // so compare normalized rather than relying on Prisma's `equals`.
-            const activeCommSubs = await prisma.subscription.findMany({
+            const creatorCommSubs = await prisma.subscription.findMany({
                 where: {
+                    userId: invite.createdById,
                     type:   'commissioner',
                     status: { in: ['active', 'trialing'] },
                 },
                 select: { leagueName: true },
             });
-            inviteCommissionerPaid = activeCommSubs.some(
+            inviteCommissionerPaid = creatorCommSubs.some(
                 s => !!s.leagueName && normalizeLeagueName(s.leagueName) === normalizeLeagueName(invite.leagueName),
             );
         }

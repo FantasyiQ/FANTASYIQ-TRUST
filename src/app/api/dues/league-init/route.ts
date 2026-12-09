@@ -39,10 +39,11 @@ export async function POST(request: NextRequest): Promise<Response> {
     });
     if (!user) return Response.json({ error: 'User not found.' }, { status: 404 });
 
-    // Prevent duplicates. Compare normalized, not just case-insensitive —
-    // see normalizeLeagueName.ts.
+    // Prevent duplicates, scoped to this commissioner only — two different
+    // commissioners can legitimately name their leagues the same thing.
+    // Compare normalized, not just case-insensitive — see normalizeLeagueName.ts.
     const sameSeasonDues = await prisma.leagueDues.findMany({
-        where:  { season },
+        where:  { season, commissionerId: user.id },
         select: { id: true, leagueName: true },
     });
     const existing = sameSeasonDues.find(d => normalizeLeagueName(d.leagueName) === normalizeLeagueName(leagueName));
