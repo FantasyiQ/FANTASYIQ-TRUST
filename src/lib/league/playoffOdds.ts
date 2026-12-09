@@ -13,9 +13,10 @@
 // Scope, stated plainly rather than silently assumed:
 //   - Sleeper only (ESPN roster-fetching for this isn't built yet — same
 //     scope boundary Trade Evaluator already uses).
-//   - Standard head-to-head scoring only. A league using a median/"King of
-//     the Hill" extra-win mechanic will get standings that don't match —
-//     not detected or modeled here yet.
+//   - Head-to-head scoring, with real support for Sleeper's "Record vs.
+//     League Average" setting (settings.league_average_match) layered on
+//     top — each remaining week gives every team a 2nd win/loss decision
+//     based on whether they scored above that week's league-wide average.
 //   - The playoff bracket assumes 1-week rounds with byes going to the top
 //     seeds down to the next power of two (the standard Sleeper default).
 //     A league using 2-week playoff rounds (settings.playoff_round_type=1)
@@ -81,14 +82,24 @@ export async function computePlayoffOdds(leagueDbId: string): Promise<TeamPlayof
     });
     if (!league || league.platform !== 'sleeper') return null;
 
+    // Fetched once, unconditionally — used both for the self-heal below and
+    // to detect Sleeper's "Record vs. League Average" setting, which gives
+    // every team a 2nd win/loss decision each week (median/average-score
+    // mechanic). Must be known regardless of whether playoff config is
+    // already backfilled, so this can't stay inside the self-heal block.
+    let sleeperLeague: Awaited<ReturnType<typeof getLeague>> | null = null;
+    try {
+        sleeperLeague = await getLeague(league.leagueId);
+    } catch { /* Sleeper unreachable — fall through; self-heal/median both degrade gracefully */ }
+    const leagueAverageMatch = !!sleeperLeague?.settings?.league_average_match;
+
     // Self-heal missing playoff config rather than depending on the user
     // having already visited the league overview page (whose own lazy-
     // backfill only fires when playoffWeekStart/champWeek are null — a
     // league synced before playoffTeams existed can have those two set
     // and playoffTeams still null forever otherwise).
     if (!league.playoffWeekStart || !league.champWeek || !league.playoffTeams) {
-        try {
-            const sleeperLeague    = await getLeague(league.leagueId);
+        if (sleeperLeague) {
             const playoffWeekStart = sleeperLeague.settings?.playoff_week_start ?? null;
             const playoffTeams     = sleeperLeague.settings?.playoff_teams ?? 4;
             const roundType        = sleeperLeague.settings?.playoff_round_type ?? 0;
@@ -104,7 +115,7 @@ export async function computePlayoffOdds(leagueDbId: string): Promise<TeamPlayof
                 league.champWeek        = champWeek;
                 league.playoffTeams     = playoffTeams;
             }
-        } catch { /* Sleeper unreachable — fall through to the null-config check below */ }
+        }
     }
     if (!league.playoffWeekStart || !league.champWeek || !league.playoffTeams) return null;
 
@@ -262,6 +273,20 @@ export async function computePlayoffOdds(leagueDbId: string): Promise<TeamPlayof
                 const [a, b] = pair;
                 const winner = (weekScores.get(a) ?? 0) > (weekScores.get(b) ?? 0) ? a : b;
                 wins.set(winner, (wins.get(winner) ?? 0) + 1);
+            }
+
+            // Sleeper's "Record vs. League Average" setting: a 2nd win/loss
+            // decision each week, independent of the real H2H pairing,
+            // based on whether a team scored above that week's league-wide
+            // average. Without this, a league using it (confirmed here via
+            // settings.league_average_match) gets a modeled max-possible-
+            // wins ceiling half of what's really achievable.
+            if (leagueAverageMatch) {
+                const scores = rosterIds.map(rid => weekScores.get(rid) ?? 0);
+                const avg = scores.reduce((s, v) => s + v, 0) / scores.length;
+                for (const rid of rosterIds) {
+                    if ((weekScores.get(rid) ?? 0) > avg) wins.set(rid, (wins.get(rid) ?? 0) + 1);
+                }
             }
         }
 

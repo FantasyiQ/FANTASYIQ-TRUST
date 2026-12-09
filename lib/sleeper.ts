@@ -28,6 +28,7 @@ export interface SleeperLeague {
         reserve_slots?: number;          // number of IR slots
         waiver_budget?: number;          // total FAAB budget, only meaningful when waiver_type === 2
         waiver_type?: number;            // 0/1 = priority-based waivers, 2 = FAAB
+        league_average_match?: number;   // 1 = "Record vs. League Average" is on (2nd win/loss decision each week)
     };
     scoring_settings: {
         rec?:              number;   // PPR value (0 / 0.5 / 1)
