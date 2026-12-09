@@ -74,6 +74,21 @@ export async function isLeagueCommissionerCovered(leagueDbId: string): Promise<b
 }
 
 /**
+ * User IDs of everyone who has this exact external league (by real Sleeper/ESPN
+ * leagueId) synced into FiQ under their own account. Use this to scope any
+ * LeagueDues lookup that otherwise matches by leagueName+season alone — two
+ * unrelated commissioners can legitimately share a league name and season,
+ * but can't share a real external leagueId, so this closes that collision.
+ */
+export async function getLeagueParticipantUserIds(leagueExtId: string): Promise<string[]> {
+    const rows = await prisma.league.findMany({
+        where:  { leagueId: leagueExtId },
+        select: { userId: true },
+    });
+    return rows.map(r => r.userId);
+}
+
+/**
  * Verify the user has paid access to a specific league.
  *
  * Rules:

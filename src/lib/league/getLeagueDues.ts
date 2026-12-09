@@ -3,6 +3,7 @@ import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { getLeagueUsers } from '@/lib/sleeper';
 import { normalizeLeagueName } from '@/lib/normalizeLeagueName';
+import { getLeagueParticipantUserIds } from '@/lib/access';
 
 export type LeagueDuesData = {
     league: {
@@ -61,8 +62,12 @@ export async function getLeagueDues(id: string): Promise<LeagueDuesData> {
     // whitespace drift between a Sleeper-synced League.leagueName and a
     // commissioner-typed LeagueDues.leagueName — fetch this season's
     // candidates and compare normalized (see normalizeLeagueName.ts).
+    // Also scope by real external leagueId participants, not leagueName+season
+    // alone — otherwise two unrelated commissioners' identically-named,
+    // same-season leagues could cross-match and leak each other's dues data.
+    const participantUserIds = await getLeagueParticipantUserIds(league.leagueId);
     const duesCandidates = await prisma.leagueDues.findMany({
-        where: { season: league.season },
+        where: { season: league.season, commissionerId: { in: participantUserIds } },
         select: {
             id:              true,
             leagueName:      true,

@@ -5,6 +5,7 @@ import { notFound, redirect } from 'next/navigation';
 import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { normalizeLeagueName } from '@/lib/normalizeLeagueName';
+import { getLeagueParticipantUserIds } from '@/lib/access';
 import {
     getSafeSleeperLeague, getPlayers,
     summariseRosterPositions,
@@ -54,6 +55,12 @@ export default async function LeagueOverviewPage({
     });
 
     if (!league || league.userId !== session.user.id) notFound();
+
+    // Scope every LeagueDues lookup below to commissioners who are also
+    // synced participants of this exact external league (leagueId) —
+    // otherwise matching by leagueName alone could cross-match a different
+    // commissioner's identically-named league and leak their dues data.
+    const participantUserIds = await getLeagueParticipantUserIds(league.leagueId);
 
     // ESPN leagues use stored DB data — skip all Sleeper API calls
     if (league.platform === 'espn') {
@@ -105,6 +112,7 @@ export default async function LeagueOverviewPage({
         // See getLeagueDues.ts — leagueName matching must tolerate whitespace
         // drift, not just casing.
         const espnDuesCandidates = await prisma.leagueDues.findMany({
+            where:   { commissionerId: { in: participantUserIds } },
             orderBy: { season: 'desc' },
             select:  { id: true, leagueName: true },
         });
@@ -149,6 +157,7 @@ export default async function LeagueOverviewPage({
             // See getLeagueDues.ts — leagueName matching must tolerate
             // whitespace drift, not just casing.
             prisma.leagueDues.findMany({
+                where:   { commissionerId: { in: participantUserIds } },
                 orderBy: { season: 'desc' },
                 select: {
                     id: true, leagueName: true, commissionerId: true, buyInAmount: true, collectedAmount: true,
@@ -225,6 +234,7 @@ export default async function LeagueOverviewPage({
         // See getLeagueDues.ts — leagueName matching must tolerate
         // whitespace drift, not just casing.
         prisma.leagueDues.findMany({
+            where:   { commissionerId: { in: participantUserIds } },
             orderBy: { season: 'desc' },
             select: {
                 id:              true,

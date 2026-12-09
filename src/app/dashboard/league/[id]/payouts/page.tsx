@@ -5,6 +5,7 @@ import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { getSafeSleeperLeague } from '@/lib/sleeper';
 import { normalizeLeagueName } from '@/lib/normalizeLeagueName';
+import { getLeagueParticipantUserIds } from '@/lib/access';
 import PayoutsManagerForm from './PayoutsManagerForm';
 
 function fpts(settings: { fpts: number; fpts_decimal?: number } | null | undefined): number {
@@ -40,6 +41,12 @@ export default async function PayoutsPage({
         redirect(`/dashboard/league/${id}/overview?no_permission_manage_payouts=true`);
     }
 
+    // Scope every LeagueDues lookup below to commissioners who are also
+    // synced participants of this exact external league (leagueId) —
+    // otherwise matching by leagueName alone could cross-match a different
+    // commissioner's identically-named league's real pot/payout data.
+    const participantUserIds = await getLeagueParticipantUserIds(league.leagueId);
+
     // ── ESPN branch: use stored DB standings, skip Sleeper ───────────────────
     if (league.platform === 'espn') {
         type EspnStandingRow = { teamId: number; name: string; wins: number; losses: number; ties: number; fpts: number };
@@ -49,7 +56,7 @@ export default async function PayoutsPage({
             // See getLeagueDues.ts — leagueName matching must tolerate
             // whitespace drift, not just casing.
             prisma.leagueDues.findMany({
-                where: { season: league.season },
+                where: { season: league.season, commissionerId: { in: participantUserIds } },
                 select: {
                     leagueName:  true,
                     potTotal:    true,
@@ -102,7 +109,7 @@ export default async function PayoutsPage({
             // See getLeagueDues.ts — leagueName matching must tolerate
             // whitespace drift, not just casing.
             prisma.leagueDues.findMany({
-                where: { season: league.season },
+                where: { season: league.season, commissionerId: { in: participantUserIds } },
                 select: {
                     leagueName:  true,
                     potTotal:    true,

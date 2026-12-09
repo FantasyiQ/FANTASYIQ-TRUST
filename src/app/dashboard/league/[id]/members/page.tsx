@@ -5,6 +5,7 @@ import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { getLeagueUsers } from '@/lib/sleeper';
 import { normalizeLeagueName } from '@/lib/normalizeLeagueName';
+import { getLeagueParticipantUserIds } from '@/lib/access';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -42,9 +43,9 @@ function Record({ w, l, t }: { w: number; l: number; t: number }) {
 // ── ESPN members view ─────────────────────────────────────────────────────────
 
 async function EspnMembersView({
-    teams, mySwid, leagueName, season,
+    teams, mySwid, leagueName, season, leagueExtId,
 }: {
-    teams: EspnTeamRow[]; mySwid: string | null; leagueName: string; season: string | null;
+    teams: EspnTeamRow[]; mySwid: string | null; leagueName: string; season: string | null; leagueExtId: string;
 }) {
     // Match owners to FiQ accounts by SWID
     const ownerIds = teams.map(t => t.ownerId).filter(Boolean) as string[];
@@ -63,8 +64,12 @@ async function EspnMembersView({
     // See getLeagueDues.ts — leagueName matching must tolerate whitespace
     // drift, not just casing, so compare normalized rather than relying on
     // Prisma's `equals`.
+    // Also scoped to commissioners who are also synced participants of this
+    // exact external league — leagueName alone could cross-match a different
+    // commissioner's identically-named league's real member roster.
+    const participantUserIds = await getLeagueParticipantUserIds(leagueExtId);
     const duesCandidates = await prisma.leagueDues.findMany({
-        where:  { season: season ?? undefined },
+        where:  { season: season ?? undefined, commissionerId: { in: participantUserIds } },
         select: { id: true, leagueName: true },
     });
     const dues = duesCandidates.find(d => normalizeLeagueName(d.leagueName) === normalizeLeagueName(leagueName)) ?? null;
@@ -274,6 +279,7 @@ export default async function MembersPage({ params }: { params: Promise<{ id: st
                     mySwid={dbUser?.swid ?? null}
                     leagueName={league.leagueName}
                     season={league.season}
+                    leagueExtId={league.leagueId}
                 />
             ) : (
                 <SleeperMembersView

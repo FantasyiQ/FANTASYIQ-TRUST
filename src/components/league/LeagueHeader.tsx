@@ -12,6 +12,7 @@ import LeagueSupportContextPusher from '@/components/support/LeagueSupportContex
 import CommissionerQuickActions from '@/components/league/CommissionerQuickActions';
 import type { SupportPlatform, SupportSeasonPhase } from '@/lib/support/SupportContextStore';
 import { normalizeLeagueName } from '@/lib/normalizeLeagueName';
+import { getLeagueParticipantUserIds } from '@/lib/access';
 
 type DraftVariant = 'none' | 'upcoming' | 'urgent' | 'done';
 
@@ -161,9 +162,12 @@ export default async function LeagueHeader({ leagueId }: { leagueId: string }) {
           String(league.sleeperUserId).trim() === String(dbUser.sleeperUserId).trim();
 
     // Fetch dues status for this member. See getLeagueDues.ts — leagueName
-    // matching must tolerate whitespace drift, not just casing.
+    // matching must tolerate whitespace drift, not just casing. Also scoped
+    // to commissioners who are also synced participants of this exact
+    // external league, or a different commissioner's identically-named
+    // league could cross-match and leak/misattribute this member's dues status.
     const duesCandidates = session?.user?.id ? await prisma.leagueDues.findMany({
-        where:  { season: league.season },
+        where:  { season: league.season, commissionerId: { in: await getLeagueParticipantUserIds(league.leagueId) } },
         select: {
             id:         true,
             leagueName: true,
