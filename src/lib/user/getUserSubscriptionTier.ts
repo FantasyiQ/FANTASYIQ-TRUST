@@ -34,5 +34,16 @@ export async function getUserSubscriptionTier(): Promise<number> {
         orderBy: { createdAt: 'desc' },
         select:  { tier: true },
     });
-    return commSub ? tierLevel(commSub.tier) : 0;
+    if (commSub) return tierLevel(commSub.tier);
+
+    // No real Subscription row of either type — fall back to User.subscriptionTier
+    // for a comped/manually-granted tier. Without this, a comped Elite account
+    // sees the "Unlock" paywall screen instead of real content; see
+    // getTradeEvaluatorContent.ts and getLeagueRankings.ts, which already carry
+    // this same fallback for their own (deeper) tier gates.
+    const user = await prisma.user.findUnique({
+        where:  { id: session.user.id },
+        select: { subscriptionTier: true },
+    });
+    return user ? tierLevel(user.subscriptionTier) : 0;
 }
