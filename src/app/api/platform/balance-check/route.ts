@@ -14,10 +14,19 @@ export async function GET(): Promise<Response> {
 
     const user = await prisma.user.findUnique({
         where:  { id: session.user.id },
-        select: { isAdmin: true, subscriptions: { where: { type: 'commissioner', status: { in: ['active', 'trialing'] } }, select: { id: true } } },
+        select: {
+            isAdmin: true,
+            subscriptionTier: true,
+            subscriptions: { where: { type: 'commissioner', status: { in: ['active', 'trialing'] } }, select: { id: true } },
+        },
     });
 
-    const isCommissioner = (user?.subscriptions.length ?? 0) > 0;
+    // Falls back to a comped/manually-granted User.subscriptionTier when
+    // there's no real commissioner Subscription row — same fallback as
+    // getLeagueRankings.ts / requireLeaguePaidAccess, for a comped
+    // commissioner account with no backing Subscription row.
+    const isCommissioner = (user?.subscriptions.length ?? 0) > 0
+        || !!user?.subscriptionTier?.startsWith('COMMISSIONER');
     if (!user?.isAdmin && !isCommissioner) {
         return Response.json({ error: 'Forbidden' }, { status: 403 });
     }
