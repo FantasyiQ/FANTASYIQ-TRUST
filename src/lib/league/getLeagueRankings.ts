@@ -176,6 +176,7 @@ export async function getLeagueRankings(id: string): Promise<LeagueRankingsData>
         prisma.user.findUnique({
             where:  { id: session.user.id },
             select: {
+                subscriptionTier: true,
                 connectedLeagues: { select: { leagueName: true } },
                 subscriptions: {
                     where:   { status: { in: ['active', 'trialing'] } },
@@ -191,7 +192,13 @@ export async function getLeagueRankings(id: string): Promise<LeagueRankingsData>
 
     // ── Tier gate (same for all platforms) ───────────────────────────────────
     const activePlayerSub = dbUser?.subscriptions.find(s => s.type === 'player') ?? null;
-    let playerTier = activePlayerSub?.tier ?? 'FREE';
+    // Falls back to User.subscriptionTier when there's no real active
+    // Subscription row (a comped/manually-granted tier) — without this, a
+    // comped Elite account has no real subscription to find here, playerTier
+    // silently degrades to FREE, and this function 404s the whole page even
+    // though the account is genuinely entitled. Same gap already fixed in
+    // getTradeEvaluatorContent.ts — keep both in sync.
+    let playerTier = activePlayerSub?.tier ?? dbUser?.subscriptionTier ?? 'FREE';
     if (activePlayerSub?.stripeSubscriptionId) {
         try {
             const stripeSub      = await stripe.subscriptions.retrieve(activePlayerSub.stripeSubscriptionId);
