@@ -5,6 +5,7 @@ import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { stripe } from '@/lib/stripe';
 import DuesSetupForm from './DuesSetupForm';
+import { normalizeLeagueName } from '@/lib/normalizeLeagueName';
 
 export default async function DuesSetupPage({
     searchParams,
@@ -41,7 +42,7 @@ export default async function DuesSetupPage({
     // Deduplicate: one entry per league name (highest season wins)
     const _seen = new Map<string, NonNullable<typeof user>['leagues'][0]>();
     for (const l of user?.leagues ?? []) {
-        const key = l.leagueName.toLowerCase().trim();
+        const key = normalizeLeagueName(l.leagueName);
         const ex  = _seen.get(key);
         if (!ex || l.season > ex.season) _seen.set(key, l);
     }

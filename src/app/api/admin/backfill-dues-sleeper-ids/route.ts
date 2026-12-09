@@ -5,6 +5,7 @@ export const maxDuration = 300;
 
 import { auth }   from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
+import { normalizeLeagueName } from '@/lib/normalizeLeagueName';
 
 async function requireAdmin() {
     const session = await auth();
@@ -55,15 +56,13 @@ export async function GET(): Promise<Response> {
     let skipped = 0;
 
     for (const dues of duesList) {
-        const league = await prisma.league.findFirst({
-            where: {
-                userId:     dues.commissionerId,
-                leagueName: { equals: dues.leagueName, mode: 'insensitive' },
-                season:     dues.season,
-                platform:   'sleeper',
-            },
-            select: { leagueId: true },
+        const leagueCandidates = await prisma.league.findMany({
+            where:  { userId: dues.commissionerId, season: dues.season, platform: 'sleeper' },
+            select: { leagueId: true, leagueName: true },
         });
+        const league = leagueCandidates.find(
+            l => normalizeLeagueName(l.leagueName) === normalizeLeagueName(dues.leagueName),
+        ) ?? null;
 
         if (!league) {
             log.push(`✗ No Sleeper league for "${dues.leagueName}" (${dues.season}) — skipped ${dues.members.length}`);

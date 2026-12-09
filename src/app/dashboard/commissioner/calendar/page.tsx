@@ -3,6 +3,7 @@ import Image from 'next/image';
 import { redirect } from 'next/navigation';
 import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
+import { normalizeLeagueName } from '@/lib/normalizeLeagueName';
 
 export const dynamic = 'force-dynamic';
 
@@ -33,7 +34,7 @@ export default async function SeasonCalendarPage() {
     // Deduplicate: keep only the most recent season per league name
     const _seenCal = new Map<string, typeof user.leagues[0]>();
     for (const l of user.leagues) {
-        const key = l.leagueName.toLowerCase().trim();
+        const key = normalizeLeagueName(l.leagueName);
         const ex  = _seenCal.get(key);
         if (!ex || l.season > ex.season) _seenCal.set(key, l);
     }

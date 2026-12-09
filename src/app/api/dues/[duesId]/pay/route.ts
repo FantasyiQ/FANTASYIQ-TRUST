@@ -4,6 +4,7 @@ import { prisma } from '@/lib/prisma';
 import { stripe } from '@/lib/stripe';
 import { checkMutationLimit, getClientIp } from '@/lib/ratelimit';
 import { isPlatformOwnedLeague } from '@/lib/dues-payout-guard';
+import { normalizeLeagueName } from '@/lib/normalizeLeagueName';
 
 function appUrl() {
     return (() => { const u = process.env.NEXTAUTH_URL ?? process.env.AUTH_URL; if (!u) throw new Error('NEXTAUTH_URL is not configured'); return u; })();
@@ -68,14 +69,15 @@ export async function POST(
     if (!member) return Response.json({ error: 'Member record not found for your account.' }, { status: 403 });
     if (member.duesStatus === 'paid') return Response.json({ error: 'Already paid.' }, { status: 400 });
 
-    const userLeague = await prisma.league.findFirst({
-        where: {
-            userId: user.id,
-            leagueName: { equals: dues.leagueName, mode: 'insensitive' },
-            season: dues.season,
-        },
-        select: { id: true },
+    // Only affects which page the post-payment redirect lands on — see
+    // normalizeLeagueName.ts for why `equals` alone isn't reliable here.
+    const userLeagueCandidates = await prisma.league.findMany({
+        where:  { userId: user.id, season: dues.season },
+        select: { id: true, leagueName: true },
     });
+    const userLeague = userLeagueCandidates.find(
+        l => normalizeLeagueName(l.leagueName) === normalizeLeagueName(dues.leagueName),
+    ) ?? null;
 
     let customerId = user.stripeCustomerId;
     if (!customerId) {

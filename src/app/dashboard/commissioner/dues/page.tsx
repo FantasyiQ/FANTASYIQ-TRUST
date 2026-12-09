@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
+import { normalizeLeagueName } from '@/lib/normalizeLeagueName';
 
 function potProgress(paid: number, total: number): number {
     if (total <= 0) return 0;
@@ -52,7 +53,7 @@ export default async function DuesPage() {
     // Deduplicate: one entry per league name (highest season first, already sorted)
     const seenLeagues = new Set<string>();
     const primaryDues = allDues.filter(d => {
-        const key = d.leagueName.toLowerCase().trim();
+        const key = normalizeLeagueName(d.leagueName);
         if (seenLeagues.has(key)) return false;
         seenLeagues.add(key);
         return true;
@@ -62,9 +63,9 @@ export default async function DuesPage() {
     const completedDues = primaryDues.filter(d => COMPLETED_STATUSES.has(d.status));
 
     // "Set Up Tracker" only for subscriptions with zero dues records (any season)
-    const allDuesLeagueNames = new Set(allDues.map(d => d.leagueName.toLowerCase().trim()));
+    const allDuesLeagueNames = new Set(allDues.map(d => normalizeLeagueName(d.leagueName)));
     const subsNeedingSetup   = subs.filter(
-        s => s.leagueName && !allDuesLeagueNames.has(s.leagueName.toLowerCase().trim())
+        s => s.leagueName && !allDuesLeagueNames.has(normalizeLeagueName(s.leagueName))
     );
 
     const hasPlan = subs.length > 0;
@@ -76,7 +77,7 @@ export default async function DuesPage() {
         const progress  = potProgress(dues.potTotal, fullPot);
         const st        = statusLabel(dues.status);
         const matchedSub = subs.find(
-            s => s.leagueName?.toLowerCase().trim() === dues.leagueName.toLowerCase().trim()
+            s => !!s.leagueName && normalizeLeagueName(s.leagueName) === normalizeLeagueName(dues.leagueName)
         );
 
         return (

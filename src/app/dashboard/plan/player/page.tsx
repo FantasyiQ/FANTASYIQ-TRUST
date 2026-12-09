@@ -9,6 +9,7 @@ import { getLeagueLimit, tierToLimitKey } from '@/lib/league-limits';
 import type { SubscriptionTier } from '@prisma/client';
 import AssignLeagueToPlan from '../_components/AssignLeagueToPlan';
 import UnassignLeague from '../_components/UnassignLeague';
+import { normalizeLeagueName } from '@/lib/normalizeLeagueName';
 
 const STATUS_STYLES: Record<string, string> = {
     active:   'bg-green-900/40 text-green-400 border-green-800',
@@ -93,7 +94,7 @@ export default async function PlayerPlanPage() {
     // Prefer an assigned row over an unassigned one of the same league.
     const _seenPlan = new Map<string, typeof user.leagues[0]>();
     for (const l of user.leagues) {
-        const key = l.leagueName.toLowerCase().trim();
+        const key = normalizeLeagueName(l.leagueName);
         const ex  = _seenPlan.get(key);
         if (!ex || l.season > ex.season || (!ex.assignedPlanId && l.assignedPlanId)) _seenPlan.set(key, l);
     }

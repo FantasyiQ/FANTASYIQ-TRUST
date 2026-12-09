@@ -4,6 +4,7 @@ import { redirect } from 'next/navigation';
 import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { getSafeSleeperLeague } from '@/lib/sleeper';
+import { normalizeLeagueName } from '@/lib/normalizeLeagueName';
 import PayoutsManagerForm from './PayoutsManagerForm';
 
 function fpts(settings: { fpts: number; fpts_decimal?: number } | null | undefined): number {
@@ -44,10 +45,13 @@ export default async function PayoutsPage({
         type EspnStandingRow = { teamId: number; name: string; wins: number; losses: number; ties: number; fpts: number };
         const espnTeams = (league.standings as EspnStandingRow[] | null) ?? [];
 
-        const [leagueDues, existingPayouts, existingWinners] = await Promise.all([
-            prisma.leagueDues.findFirst({
-                where: { leagueName: { equals: league.leagueName, mode: 'insensitive' }, season: league.season },
+        const [leagueDuesCandidates, existingPayouts, existingWinners] = await Promise.all([
+            // See getLeagueDues.ts — leagueName matching must tolerate
+            // whitespace drift, not just casing.
+            prisma.leagueDues.findMany({
+                where: { season: league.season },
                 select: {
+                    leagueName:  true,
                     potTotal:    true,
                     payoutSpots: { select: { label: true, amount: true, sortOrder: true }, orderBy: { sortOrder: 'asc' } },
                 },
@@ -55,6 +59,9 @@ export default async function PayoutsPage({
             prisma.leaguePayout.findMany({ where: { leagueId: id }, orderBy: { rank: 'asc' } }),
             prisma.leaguePayoutWinner.findMany({ where: { leagueId: id }, orderBy: { rank: 'asc' } }),
         ]);
+        const leagueDues = leagueDuesCandidates.find(
+            d => normalizeLeagueName(d.leagueName) === normalizeLeagueName(league.leagueName),
+        ) ?? null;
 
         const teams = espnTeams.map(t => ({ id: String(t.teamId), name: t.name })).sort((a, b) => a.name.localeCompare(b.name));
         const defaultSpots = leagueDues && leagueDues.payoutSpots.length > 0
@@ -85,19 +92,19 @@ export default async function PayoutsPage({
     }
 
     // ── Fetch Sleeper data + DB data in parallel ──────────────────────────────
-    const [sleeperLeague, dbUser, leagueDues, existingPayouts, existingWinners] =
+    const [sleeperLeague, dbUser, leagueDuesCandidates, existingPayouts, existingWinners] =
         await Promise.all([
             getSafeSleeperLeague(league.leagueId),
             prisma.user.findUnique({
                 where:  { id: session.user.id },
                 select: { sleeperUserId: true },
             }),
-            prisma.leagueDues.findFirst({
-                where: {
-                    leagueName: { equals: league.leagueName, mode: 'insensitive' },
-                    season:     league.season,
-                },
+            // See getLeagueDues.ts — leagueName matching must tolerate
+            // whitespace drift, not just casing.
+            prisma.leagueDues.findMany({
+                where: { season: league.season },
                 select: {
+                    leagueName:  true,
                     potTotal:    true,
                     payoutSpots: {
                         select:  { label: true, amount: true, sortOrder: true },
@@ -114,6 +121,9 @@ export default async function PayoutsPage({
                 orderBy: { rank: 'asc' },
             }),
         ]);
+    const leagueDues = leagueDuesCandidates.find(
+        d => normalizeLeagueName(d.leagueName) === normalizeLeagueName(league.leagueName),
+    ) ?? null;
 
     // ── Commissioner check via Sleeper is_owner ───────────────────────────────
     // Use .some() — both primary commissioner and co-commissioners have is_owner: true.

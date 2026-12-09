@@ -6,6 +6,7 @@ import { getCurrentUser } from '@/lib/auth';
 import { getLeagueById } from '@/lib/db/leagues';
 import { prisma } from '@/lib/prisma';
 import { stripe } from '@/lib/stripe';
+import { normalizeLeagueName } from '@/lib/normalizeLeagueName';
 import BackToOverview from '../../_components/BackToOverview';
 import DuesPayConfirm from './DuesPayConfirm';
 
@@ -27,10 +28,14 @@ export default async function PayDuesPage({
     const league = await getLeagueById(id, user.id);
     if (!league) redirect('/dashboard');
 
-    const dues = await prisma.leagueDues.findFirst({
-        where:  { leagueName: { equals: league.leagueName, mode: 'insensitive' }, season: league.season },
-        select: { id: true, buyInAmount: true, commissionerId: true },
+    // See getLeagueDues.ts — leagueName matching must tolerate whitespace
+    // drift, not just casing; a false negative here wrongly tells a member
+    // no dues tracker exists, blocking them from paying at all.
+    const duesCandidates = await prisma.leagueDues.findMany({
+        where:  { season: league.season },
+        select: { id: true, leagueName: true, buyInAmount: true, commissionerId: true },
     });
+    const dues = duesCandidates.find(d => normalizeLeagueName(d.leagueName) === normalizeLeagueName(league.leagueName)) ?? null;
 
     if (!dues) {
         return (

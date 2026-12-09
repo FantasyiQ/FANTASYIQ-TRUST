@@ -4,6 +4,7 @@ import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import DocumentsManager from './DocumentsManager';
 import AnnouncementBoard from './AnnouncementBoard';
+import { normalizeLeagueName } from '@/lib/normalizeLeagueName';
 
 export default async function AnnouncementsPage({
     searchParams,
@@ -42,7 +43,7 @@ export default async function AnnouncementsPage({
     // Deduplicate: keep only the most recent season per league name
     const _seenAnn = new Map<string, typeof user.leagues[0]>();
     for (const l of user.leagues) {
-        const key = l.leagueName.toLowerCase().trim();
+        const key = normalizeLeagueName(l.leagueName);
         const ex  = _seenAnn.get(key);
         if (!ex || l.season > ex.season) _seenAnn.set(key, l);
     }

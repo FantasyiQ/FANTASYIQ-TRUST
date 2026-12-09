@@ -4,6 +4,7 @@ import { prisma } from '@/lib/prisma';
 import { getSleeperLeagues, getNflState, buildCoreSleeperLeagueFields, type SleeperLeague } from '@/lib/sleeper';
 import { getLeagueLimit, tierToLimitKey } from '@/lib/league-limits';
 import { deriveChampWeek } from '@/lib/leaguePhase';
+import { normalizeLeagueName } from '@/lib/normalizeLeagueName';
 
 // POST /api/sleeper/sync — upsert selected leagues + persist sleeperUserId + auto-assign
 export async function POST(request: NextRequest): Promise<Response> {
@@ -111,15 +112,21 @@ export async function POST(request: NextRequest): Promise<Response> {
         // For the invite path: check if the commissioner has paid for this Sleeper league
         let inviteCommissionerPaid = false;
         if (invite) {
-            const globalCommSub = await prisma.subscription.findFirst({
+            // invite.leagueName is copied straight from the Sleeper-synced
+            // League.leagueName (can carry stray/doubled whitespace), while
+            // Subscription.leagueName was typed cleanly by the commissioner
+            // at checkout — same drift risk as feedback_commissioner_coverage_namematch_bug,
+            // so compare normalized rather than relying on Prisma's `equals`.
+            const activeCommSubs = await prisma.subscription.findMany({
                 where: {
-                    type:       'commissioner',
-                    leagueName: { equals: invite.leagueName, mode: 'insensitive' },
-                    status:     { in: ['active', 'trialing'] },
+                    type:   'commissioner',
+                    status: { in: ['active', 'trialing'] },
                 },
-                select: { id: true },
+                select: { leagueName: true },
             });
-            inviteCommissionerPaid = !!globalCommSub;
+            inviteCommissionerPaid = activeCommSubs.some(
+                s => !!s.leagueName && normalizeLeagueName(s.leagueName) === normalizeLeagueName(invite.leagueName),
+            );
         }
 
         let redirectTo: string | null = null;
@@ -139,7 +146,7 @@ export async function POST(request: NextRequest): Promise<Response> {
                 select: { leagueExtId: true, leagueName: true },
             });
             const connectedExtIds = new Set(lockedCL.map(cl => cl.leagueExtId).filter(Boolean) as string[]);
-            const connectedNames  = new Set(lockedCL.map(cl => cl.leagueName.toLowerCase().trim()));
+            const connectedNames  = new Set(lockedCL.map(cl => normalizeLeagueName(cl.leagueName)));
 
             // Re-read slot count inside the lock — this is the authoritative value
             let playerSlotsUsed = await tx.league.count({
@@ -153,7 +160,7 @@ export async function POST(request: NextRequest): Promise<Response> {
                 if (lr.assignedPlanId) {
                     if (lr.assignedPlanType !== 'commissioner') {
                         const ownCommSub = commSubs.find(
-                            s => s.leagueName?.toLowerCase().trim() === lr.leagueName.toLowerCase().trim()
+                            s => !!s.leagueName && normalizeLeagueName(s.leagueName) === normalizeLeagueName(lr.leagueName)
                         );
                         if (ownCommSub) {
                             await tx.league.update({
@@ -168,7 +175,7 @@ export async function POST(request: NextRequest): Promise<Response> {
                 const sleeperLeagueId = lr.leagueId;
                 const alreadyConnected =
                     connectedExtIds.has(sleeperLeagueId) ||
-                    connectedNames.has(lr.leagueName.toLowerCase().trim());
+                    connectedNames.has(normalizeLeagueName(lr.leagueName));
 
                 // ── Branch 1: invite + commissioner paid ──────────────────────
                 if (invite && sleeperLeagueId === invite.sleeperLeagueId && inviteCommissionerPaid) {
@@ -187,7 +194,7 @@ export async function POST(request: NextRequest): Promise<Response> {
 
                 // ── Branch 2: user IS the commissioner ────────────────────────
                 const ownCommSub = commSubs.find(
-                    s => s.leagueName?.toLowerCase().trim() === lr.leagueName.toLowerCase().trim()
+                    s => !!s.leagueName && normalizeLeagueName(s.leagueName) === normalizeLeagueName(lr.leagueName)
                 );
                 if (ownCommSub) {
                     await tx.league.update({

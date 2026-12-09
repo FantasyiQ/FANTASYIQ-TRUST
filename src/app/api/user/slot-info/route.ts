@@ -6,6 +6,7 @@
 import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { getLeagueLimit, tierToLimitKey } from '@/lib/league-limits';
+import { normalizeLeagueName } from '@/lib/normalizeLeagueName';
 
 export async function GET(): Promise<Response> {
     const session = await auth();
@@ -45,6 +46,6 @@ export async function GET(): Promise<Response> {
         // Lowercase-normalized league names covered by any active commissioner plan.
         // Used by the sync UI to badge leagues the user is likely invited to —
         // actual slot exemption is enforced server-side during sync.
-        commissionerLeagueNames: commSubs.map(s => s.leagueName!.toLowerCase().trim()),
+        commissionerLeagueNames: commSubs.map(s => normalizeLeagueName(s.leagueName!)),
     });
 }

@@ -3,6 +3,7 @@ import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { checkMutationLimit, getClientIp } from '@/lib/ratelimit';
 import { canCreateDuesTracker } from '@/lib/dues-access';
+import { normalizeLeagueName } from '@/lib/normalizeLeagueName';
 
 export async function POST(request: NextRequest): Promise<Response> {
 
@@ -38,14 +39,13 @@ export async function POST(request: NextRequest): Promise<Response> {
     });
     if (!user) return Response.json({ error: 'User not found.' }, { status: 404 });
 
-    // Prevent duplicates
-    const existing = await prisma.leagueDues.findFirst({
-        where: {
-            leagueName: { equals: leagueName, mode: 'insensitive' },
-            season,
-        },
-        select: { id: true },
+    // Prevent duplicates. Compare normalized, not just case-insensitive —
+    // see normalizeLeagueName.ts.
+    const sameSeasonDues = await prisma.leagueDues.findMany({
+        where:  { season },
+        select: { id: true, leagueName: true },
     });
+    const existing = sameSeasonDues.find(d => normalizeLeagueName(d.leagueName) === normalizeLeagueName(leagueName));
     if (existing) return Response.json({ id: existing.id }, { status: 200 });
 
     const dues = await prisma.leagueDues.create({

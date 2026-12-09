@@ -3,6 +3,7 @@ import { redirect } from 'next/navigation';
 import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import DocumentsManager from '../announcements/DocumentsManager';
+import { normalizeLeagueName } from '@/lib/normalizeLeagueName';
 
 export default async function DocumentsPage({
     searchParams,
@@ -39,7 +40,7 @@ export default async function DocumentsPage({
     const seen = new Map<string, typeof user.leagues[0]>();
     for (const l of user.leagues) {
         if (l.userId !== user.id) continue; // commissioner-owned only
-        const key = l.leagueName.toLowerCase().trim();
+        const key = normalizeLeagueName(l.leagueName);
         const ex  = seen.get(key);
         if (!ex || l.season > ex.season) seen.set(key, l);
     }

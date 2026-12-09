@@ -1,6 +1,7 @@
 import { redirect, notFound } from 'next/navigation';
 import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
+import { normalizeLeagueName } from '@/lib/normalizeLeagueName';
 import DuesManager from './_components/DuesManager';
 
 export const dynamic = 'force-dynamic';
@@ -43,14 +44,16 @@ export default async function DuesTrackerPage({ params }: { params: Promise<{ du
         }
     }
 
-    const matchedLeague = await prisma.league.findFirst({
-        where: {
-            userId: user.id,
-            leagueName: { equals: dues.leagueName, mode: 'insensitive' },
-            season: dues.season,
-        },
-        select: { id: true, leagueId: true, platform: true },
+    // See getLeagueDues.ts — leagueName matching must tolerate whitespace
+    // drift, not just casing; a false negative here silently disables the
+    // "sync from Sleeper" button for a real, already-linked league.
+    const leagueCandidates = await prisma.league.findMany({
+        where:  { userId: user.id, season: dues.season },
+        select: { id: true, leagueId: true, platform: true, leagueName: true },
     });
+    const matchedLeague = leagueCandidates.find(
+        l => normalizeLeagueName(l.leagueName) === normalizeLeagueName(dues.leagueName),
+    ) ?? null;
 
     return (
         <DuesManager

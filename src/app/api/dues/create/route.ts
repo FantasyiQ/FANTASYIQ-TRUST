@@ -3,6 +3,7 @@ import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { checkMutationLimit, getClientIp } from '@/lib/ratelimit';
 import { canCreateDuesTracker } from '@/lib/dues-access';
+import { normalizeLeagueName } from '@/lib/normalizeLeagueName';
 
 export async function POST(request: NextRequest): Promise<Response> {
     const rl = await checkMutationLimit(getClientIp(request));
@@ -63,16 +64,16 @@ export async function POST(request: NextRequest): Promise<Response> {
         if (sub.status !== 'active' && sub.status !== 'trialing') return Response.json({ error: 'Subscription is not active.' }, { status: 400 });
     }
 
-    // Prevent duplicates: check by commissioner + league name + season (case-insensitive)
+    // Prevent duplicates: check by commissioner + league name + season.
+    // Compare normalized, not just case-insensitive — see normalizeLeagueName.ts.
     const [primarySeason, ...extraSeasons] = seasons;
-    const duplicateCheck = await prisma.leagueDues.findFirst({
-        where: {
-            commissionerId: user.id,
-            leagueName:     { equals: leagueName, mode: 'insensitive' },
-            season:         primarySeason,
-        },
-        select: { id: true },
+    const sameSeasonTrackers = await prisma.leagueDues.findMany({
+        where:  { commissionerId: user.id, season: primarySeason },
+        select: { id: true, leagueName: true },
     });
+    const duplicateCheck = sameSeasonTrackers.find(
+        d => normalizeLeagueName(d.leagueName) === normalizeLeagueName(leagueName),
+    );
     if (duplicateCheck) {
         return Response.json({ error: `A tracker for ${leagueName} (${primarySeason}) already exists.` }, { status: 400 });
     }

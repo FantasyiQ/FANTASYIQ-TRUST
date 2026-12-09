@@ -8,6 +8,7 @@ import { createPortalSession } from '@/app/actions/stripe';
 import InstallAppBanner from '@/components/pwa/InstallAppBanner';
 import SleeperLeaguesList from './SleeperLeaguesList';
 import { computeAutoAssignments } from '@/lib/auto-assign';
+import { normalizeLeagueName } from '@/lib/normalizeLeagueName';
 import { computeActivationStage } from '@/lib/commissioner-activation';
 import type { SubscriptionTier } from '@prisma/client';
 
@@ -113,7 +114,7 @@ export default async function DashboardPage({
     // alphabetical re-sort here would silently undo a user's drag reorder).
     const _seenLeagueNames = new Map<string, typeof rawLeagues[0]>();
     for (const l of rawLeagues) {
-        const key = l.leagueName.toLowerCase().trim();
+        const key = normalizeLeagueName(l.leagueName);
         const existing = _seenLeagueNames.get(key);
         if (!existing || l.season > existing.season) _seenLeagueNames.set(key, l);
     }
@@ -132,7 +133,7 @@ export default async function DashboardPage({
     const _rawCommSubs = activeSubs.filter(s => s.type === 'commissioner');
     const _seenCommSubs = new Map<string, typeof _rawCommSubs[0]>();
     for (const s of _rawCommSubs) {
-        const key = (s.leagueName ?? '').toLowerCase().trim();
+        const key = normalizeLeagueName(s.leagueName ?? '');
         const ex  = _seenCommSubs.get(key);
         if (!ex || (s.currentPeriodEnd?.getTime() ?? 0) > (ex.currentPeriodEnd?.getTime() ?? 0)) {
             _seenCommSubs.set(key, s);
@@ -246,7 +247,7 @@ export default async function DashboardPage({
         for (const league of playerAssigned) {
             if (leagueAssignmentOverrides.has(league.id)) continue; // already handled above
             const match = commSubs.find(
-                s => s.leagueName?.toLowerCase().trim() === league.leagueName.toLowerCase().trim()
+                s => !!s.leagueName && normalizeLeagueName(s.leagueName) === normalizeLeagueName(league.leagueName)
             );
             if (match) {
                 promotions.push({ leagueDbId: league.id, planId: match.id });

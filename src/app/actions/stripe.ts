@@ -4,6 +4,7 @@ import { redirect } from 'next/navigation';
 import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { stripe, planInfo } from '@/lib/stripe';
+import { normalizeLeagueName } from '@/lib/normalizeLeagueName';
 
 function appUrl(): string {
     return (
@@ -94,7 +95,7 @@ export async function createCheckoutSession(formData: FormData): Promise<never> 
     if (info.type === 'commissioner' && leagueName) {
         const existingCommSub = user.subscriptions.find(
             s => s.type === 'commissioner' &&
-                 s.leagueName?.toLowerCase().trim() === leagueName.toLowerCase()
+                 !!s.leagueName && normalizeLeagueName(s.leagueName) === normalizeLeagueName(leagueName)
         );
         if (existingCommSub) {
             redirect('/pricing?tab=commissioner&error=already-subscribed-league');

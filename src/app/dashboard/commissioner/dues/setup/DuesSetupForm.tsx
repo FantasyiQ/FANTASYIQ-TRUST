@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
+import { normalizeLeagueName } from '@/lib/normalizeLeagueName';
 
 interface SyncedLeague {
     id: string;
@@ -26,7 +27,7 @@ export default function DuesSetupForm({ syncedLeagues, stripeConnected }: Props)
 
     // Auto-match a synced league by name (case-insensitive)
     const autoMatch = paramName
-        ? syncedLeagues.find(l => l.leagueName.toLowerCase() === paramName.toLowerCase())
+        ? syncedLeagues.find(l => normalizeLeagueName(l.leagueName) === normalizeLeagueName(paramName))
         : null;
 
     const [selectedLeagueId, setSelectedLeagueId] = useState(autoMatch?.id ?? '');

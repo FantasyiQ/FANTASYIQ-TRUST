@@ -3,6 +3,7 @@ import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { getLeagueLimit, tierToLimitKey } from '@/lib/league-limits';
 import { checkMutationLimit, getClientIp } from '@/lib/ratelimit';
+import { normalizeLeagueName } from '@/lib/normalizeLeagueName';
 
 export async function POST(request: NextRequest): Promise<Response> {
 
@@ -55,11 +56,11 @@ export async function POST(request: NextRequest): Promise<Response> {
         where:  { userId: user.id, assignedPlanType: 'commissioner' },
         select: { leagueName: true },
     });
-    const coveredNames = new Set(coveredLeagues.map(l => l.leagueName.toLowerCase().trim()));
+    const coveredNames = new Set(coveredLeagues.map(l => normalizeLeagueName(l.leagueName)));
 
     // Count only non-commissioner-covered connected leagues against the limit.
     const currentCount = user.connectedLeagues.filter(
-        cl => !coveredNames.has(cl.leagueName.toLowerCase().trim())
+        cl => !coveredNames.has(normalizeLeagueName(cl.leagueName))
     ).length;
 
     if (currentCount >= limit) {
@@ -69,10 +70,13 @@ export async function POST(request: NextRequest): Promise<Response> {
         );
     }
 
-    const existing = await prisma.connectedLeague.findFirst({
-        where: { userId: user.id, leagueName: { equals: leagueName, mode: 'insensitive' } },
-        select: { id: true },
+    const existingLeagues = await prisma.connectedLeague.findMany({
+        where:  { userId: user.id },
+        select: { id: true, leagueName: true },
     });
+    const existing = existingLeagues.find(
+        l => normalizeLeagueName(l.leagueName) === normalizeLeagueName(leagueName),
+    );
     if (existing) {
         return Response.json({ error: 'This league is already connected.' }, { status: 409 });
     }

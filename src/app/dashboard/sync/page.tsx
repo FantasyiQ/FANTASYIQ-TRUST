@@ -5,6 +5,7 @@ import Image from 'next/image';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import type { SleeperLeague, SleeperUser } from '@/lib/sleeper';
+import { normalizeLeagueName } from '@/lib/normalizeLeagueName';
 
 type Step = 'username' | 'select' | 'done';
 
@@ -300,7 +301,7 @@ function SyncPageInner() {
                                     {result.leagues.map((league) => {
                                         const isInvited = fromInvite && league.league_id === inviteLeagueId;
                                         const isCommCovered = slotInfo?.commissionerLeagueNames.includes(
-                                            league.name.toLowerCase().trim()
+                                            normalizeLeagueName(league.name)
                                         ) ?? false;
                                         return (
                                             <li key={league.league_id}

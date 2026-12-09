@@ -6,6 +6,7 @@ import { captureError } from '@/lib/sentry';
 import { notify } from '@/lib/notifications/service';
 import { NotificationType } from '@/lib/notifications/types';
 import { isPlatformOwnedLeague } from '@/lib/dues-payout-guard';
+import { normalizeLeagueName } from '@/lib/normalizeLeagueName';
 import type { SubscriptionTier } from '@prisma/client';
 
 const PLAYER_TIERS = new Set<SubscriptionTier>(['PLAYER_PRO', 'PLAYER_ALL_PRO', 'PLAYER_ELITE']);
@@ -446,17 +447,31 @@ export async function POST(request: NextRequest): Promise<Response> {
                         select: { id: true },
                     });
                     if (dbSub) {
-                        await prisma.league.updateMany({
+                        // metaLeagueName is what the commissioner typed at checkout;
+                        // League.leagueName can carry stray/doubled whitespace from
+                        // its external sync (same drift risk as
+                        // feedback_commissioner_coverage_namematch_bug) — matching by
+                        // Prisma's `equals` here would silently leave the league
+                        // un-upgraded despite real payment, so compare normalized.
+                        const candidates = await prisma.league.findMany({
                             where: {
                                 userId:           user.id,
-                                leagueName:       { equals: metaLeagueName, mode: 'insensitive' },
                                 assignedPlanType: { not: 'commissioner' },
                             },
-                            data: {
-                                assignedPlanId:   dbSub.id,
-                                assignedPlanType: 'commissioner',
-                            },
+                            select: { id: true, leagueName: true },
                         });
+                        const matchIds = candidates
+                            .filter(l => normalizeLeagueName(l.leagueName) === normalizeLeagueName(metaLeagueName))
+                            .map(l => l.id);
+                        if (matchIds.length > 0) {
+                            await prisma.league.updateMany({
+                                where: { id: { in: matchIds } },
+                                data: {
+                                    assignedPlanId:   dbSub.id,
+                                    assignedPlanType: 'commissioner',
+                                },
+                            });
+                        }
                     }
                 }
 

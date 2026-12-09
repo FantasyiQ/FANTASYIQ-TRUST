@@ -4,6 +4,7 @@ export const maxDuration = 60;
 import { notFound, redirect } from 'next/navigation';
 import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
+import { normalizeLeagueName } from '@/lib/normalizeLeagueName';
 import {
     getSafeSleeperLeague, getPlayers,
     summariseRosterPositions,
@@ -101,11 +102,13 @@ export default async function LeagueOverviewPage({
         // reference by team name against this league's dues roster so a real,
         // paid-up member whose User.swid is blank doesn't wrongly show as
         // unregistered.
-        const espnDues = await prisma.leagueDues.findFirst({
-            where:  { leagueName: { equals: league.leagueName, mode: 'insensitive' } },
+        // See getLeagueDues.ts — leagueName matching must tolerate whitespace
+        // drift, not just casing.
+        const espnDuesCandidates = await prisma.leagueDues.findMany({
             orderBy: { season: 'desc' },
-            select: { id: true },
+            select:  { id: true, leagueName: true },
         });
+        const espnDues = espnDuesCandidates.find(d => normalizeLeagueName(d.leagueName) === normalizeLeagueName(league.leagueName)) ?? null;
         const fiqByTeamName = new Map<string, { id: string; prsScore: number | null; trustScore: number | null }>();
         if (espnDues) {
             const duesLinks = await prisma.duesMember.findMany({
@@ -142,12 +145,13 @@ export default async function LeagueOverviewPage({
             };
         });
 
-        const [leagueDuesRecord, leagueAnnouncements, leagueDocs] = await Promise.all([
-            prisma.leagueDues.findFirst({
-                where:   { leagueName: { equals: league.leagueName, mode: 'insensitive' } },
+        const [leagueDuesCandidates, leagueAnnouncements, leagueDocs] = await Promise.all([
+            // See getLeagueDues.ts — leagueName matching must tolerate
+            // whitespace drift, not just casing.
+            prisma.leagueDues.findMany({
                 orderBy: { season: 'desc' },
                 select: {
-                    id: true, commissionerId: true, buyInAmount: true, collectedAmount: true,
+                    id: true, leagueName: true, commissionerId: true, buyInAmount: true, collectedAmount: true,
                     potTotal: true, status: true, teamCount: true,
                     payoutSpots: { select: { label: true, amount: true, sortOrder: true }, orderBy: { sortOrder: 'asc' } },
                     winners: { select: { rank: true, teamName: true, displayName: true, amount: true, paidOut: true, paidAt: true }, orderBy: { rank: 'asc' } },
@@ -165,6 +169,9 @@ export default async function LeagueOverviewPage({
                 orderBy: { createdAt: 'asc' },
             }),
         ]);
+        const leagueDuesRecord = leagueDuesCandidates.find(
+            d => normalizeLeagueName(d.leagueName) === normalizeLeagueName(league.leagueName),
+        ) ?? null;
 
         const duesData: DuesManagerData | null = leagueDuesRecord ? {
             id: leagueDuesRecord.id, buyInAmount: leagueDuesRecord.buyInAmount,
@@ -209,17 +216,19 @@ export default async function LeagueOverviewPage({
     }
 
     const safeLeagueP = getSafeSleeperLeague(league.leagueId);
-    const [allPlayers, dbUser, leagueDuesRecord, leagueAnnouncements, leagueDocs] = await Promise.all([
+    const [allPlayers, dbUser, leagueDuesCandidates, leagueAnnouncements, leagueDocs] = await Promise.all([
         getPlayers(),
         prisma.user.findUnique({
             where:  { id: session.user.id },
             select: { sleeperUserId: true },
         }),
-        prisma.leagueDues.findFirst({
-            where:   { leagueName: { equals: league.leagueName, mode: 'insensitive' } },
+        // See getLeagueDues.ts — leagueName matching must tolerate
+        // whitespace drift, not just casing.
+        prisma.leagueDues.findMany({
             orderBy: { season: 'desc' },
             select: {
                 id:              true,
+                leagueName:      true,
                 commissionerId:  true,
                 buyInAmount:     true,
                 collectedAmount: true,
@@ -251,6 +260,9 @@ export default async function LeagueOverviewPage({
             orderBy: { createdAt: 'asc' },
         }),
     ]);
+    const leagueDuesRecord = leagueDuesCandidates.find(
+        d => normalizeLeagueName(d.leagueName) === normalizeLeagueName(league.leagueName),
+    ) ?? null;
 
     const sleeperLeague = await safeLeagueP;
     const rosters       = sleeperLeague.rosters;

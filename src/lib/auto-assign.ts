@@ -7,6 +7,7 @@
  */
 
 import { getLeagueLimit, tierToLimitKey } from './league-limits';
+import { normalizeLeagueName } from './normalizeLeagueName';
 
 export interface LeagueToAssign {
     id:          string;   // League.id (DB primary key)
@@ -51,7 +52,7 @@ export function computeAutoAssignments(
     return leagues.map(league => {
         // 1. Commissioner sub matching this league name
         const commSub = commSubs.find(
-            s => s.leagueName?.toLowerCase().trim() === league.leagueName.toLowerCase().trim()
+            s => !!s.leagueName && normalizeLeagueName(s.leagueName) === normalizeLeagueName(league.leagueName)
         );
         if (commSub) {
             return {

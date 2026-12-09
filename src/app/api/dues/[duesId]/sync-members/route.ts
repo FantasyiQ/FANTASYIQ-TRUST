@@ -3,6 +3,7 @@ import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { getLeagueUsers, getLeagueRosters } from '@/lib/sleeper';
 import { checkMutationLimit, getClientIp } from '@/lib/ratelimit';
+import { normalizeLeagueName } from '@/lib/normalizeLeagueName';
 
 export async function POST(
     _req: NextRequest,
@@ -34,15 +35,17 @@ export async function POST(
     if (!dues) return Response.json({ error: 'Not found.' }, { status: 404 });
     if (dues.commissionerId !== user.id) return Response.json({ error: 'Forbidden.' }, { status: 403 });
 
-    // Find the synced League record that matches this dues record
-    const league = await prisma.league.findFirst({
-        where: {
-            userId: user.id,
-            leagueName: { equals: dues.leagueName, mode: 'insensitive' },
-            season: dues.season,
-        },
-        select: { leagueId: true, platform: true, standings: true },
+    // Find the synced League record that matches this dues record. See
+    // getLeagueDues.ts — leagueName matching must tolerate whitespace
+    // drift, not just casing, or this wrongly 404s a real, already-synced
+    // league.
+    const leagueCandidates = await prisma.league.findMany({
+        where:  { userId: user.id, season: dues.season },
+        select: { leagueId: true, platform: true, standings: true, leagueName: true },
     });
+    const league = leagueCandidates.find(
+        l => normalizeLeagueName(l.leagueName) === normalizeLeagueName(dues.leagueName),
+    ) ?? null;
 
     if (!league) {
         return Response.json(
