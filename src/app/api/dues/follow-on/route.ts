@@ -3,6 +3,7 @@ import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { checkMutationLimit, getClientIp } from '@/lib/ratelimit';
 import { canCreateDuesTracker } from '@/lib/dues-access';
+import { normalizeLeagueName } from '@/lib/normalizeLeagueName';
 
 // POST — create a follow-on season tracker from an existing one (no subscription required)
 export async function POST(request: NextRequest): Promise<Response> {
@@ -34,11 +35,17 @@ export async function POST(request: NextRequest): Promise<Response> {
     if (!source) return Response.json({ error: 'Source tracker not found' }, { status: 404 });
     if (source.commissionerId !== user.id) return Response.json({ error: 'Forbidden' }, { status: 403 });
 
-    // Check if a tracker for this league+season already exists
-    const existing = await prisma.leagueDues.findFirst({
-        where: { commissionerId: user.id, leagueName: source.leagueName, season },
-        select: { id: true },
+    // Check if a tracker for this league+season already exists. Compare
+    // normalized, not Prisma `equals` — see normalizeLeagueName.ts; a tracker
+    // created via a different flow (e.g. league-init, copied straight from a
+    // Sleeper sync) can carry whitespace drift relative to this one.
+    const sameSeasonTrackers = await prisma.leagueDues.findMany({
+        where:  { commissionerId: user.id, season },
+        select: { id: true, leagueName: true },
     });
+    const existing = sameSeasonTrackers.find(
+        d => normalizeLeagueName(d.leagueName) === normalizeLeagueName(source.leagueName),
+    );
     if (existing) return Response.json({ id: existing.id, alreadyExists: true });
 
     const newTracker = await prisma.leagueDues.create({
