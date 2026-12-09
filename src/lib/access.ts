@@ -111,6 +111,7 @@ export async function requireLeaguePaidAccess(
     const user = await prisma.user.findUnique({
         where:  { id: userId },
         select: {
+            subscriptionTier: true,
             subscriptions: {
                 where:  { status: { in: ['active', 'trialing'] } },
                 select: { id: true, type: true, tier: true },
@@ -127,6 +128,13 @@ export async function requireLeaguePaidAccess(
 
     const playerSub = subs.find(s => s.type === 'player');
     if (!playerSub) {
+        // No real player Subscription row — fall back to a comped/manually-
+        // granted User.subscriptionTier. Only PLAYER_ELITE bypasses here (it's
+        // the only tier that needs no real Subscription.id to compare against
+        // leagueAssignedPlanId) — same fallback pattern as
+        // getTradeEvaluatorContent.ts / getLeagueRankings.ts, which hit this
+        // exact gap for a comped account with no backing Subscription row.
+        if (user.subscriptionTier === 'PLAYER_ELITE') return null;
         return Response.json(
             { error: 'This feature requires a FiQ paid plan. Upgrade at /dashboard/upgrade.' },
             { status: 403 },
