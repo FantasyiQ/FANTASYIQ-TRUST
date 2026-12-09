@@ -4,6 +4,7 @@ import { notFound, redirect } from 'next/navigation';
 import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { getLeagueUsers } from '@/lib/sleeper';
+import { normalizeLeagueName } from '@/lib/normalizeLeagueName';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -59,10 +60,14 @@ async function EspnMembersView({
     // gets that), but it does link userId once someone pays — cross-reference
     // by team name against this league's dues roster so a real, paid-up member
     // whose User.swid is blank doesn't wrongly show as unregistered.
-    const dues = await prisma.leagueDues.findFirst({
-        where:  { leagueName: { equals: leagueName, mode: 'insensitive' }, season: season ?? undefined },
-        select: { id: true },
+    // See getLeagueDues.ts — leagueName matching must tolerate whitespace
+    // drift, not just casing, so compare normalized rather than relying on
+    // Prisma's `equals`.
+    const duesCandidates = await prisma.leagueDues.findMany({
+        where:  { season: season ?? undefined },
+        select: { id: true, leagueName: true },
     });
+    const dues = duesCandidates.find(d => normalizeLeagueName(d.leagueName) === normalizeLeagueName(leagueName)) ?? null;
     const registeredTeamNames = new Set<string>();
     if (dues) {
         const duesLinks = await prisma.duesMember.findMany({

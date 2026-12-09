@@ -3,6 +3,7 @@ import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { getLeague, getLeagueUsers } from '@/lib/sleeper';
 import { deriveChampWeek } from '@/lib/leaguePhase';
+import { normalizeLeagueName } from '@/lib/normalizeLeagueName';
 
 export type LeagueData = {
     league: {
@@ -82,10 +83,14 @@ export async function getLeagueData(id: string): Promise<LeagueData> {
         is_owner = league.assignedPlanType === 'commissioner';
     }
 
-    const dues = await prisma.leagueDues.findFirst({
-        where:  { leagueName: { equals: league.leagueName, mode: 'insensitive' }, season: league.season },
-        select: { id: true },
+    // See getLeagueDues.ts — leagueName matching must tolerate whitespace
+    // drift, not just casing, so compare normalized rather than relying on
+    // Prisma's `equals`.
+    const duesCandidates = await prisma.leagueDues.findMany({
+        where:  { season: league.season },
+        select: { id: true, leagueName: true },
     });
+    const dues = duesCandidates.find(d => normalizeLeagueName(d.leagueName) === normalizeLeagueName(league.leagueName)) ?? null;
 
     return {
         league: {

@@ -11,6 +11,7 @@ import type { LeaguePhase } from '@/lib/leaguePhase';
 import LeagueSupportContextPusher from '@/components/support/LeagueSupportContextPusher';
 import CommissionerQuickActions from '@/components/league/CommissionerQuickActions';
 import type { SupportPlatform, SupportSeasonPhase } from '@/lib/support/SupportContextStore';
+import { normalizeLeagueName } from '@/lib/normalizeLeagueName';
 
 type DraftVariant = 'none' | 'upcoming' | 'urgent' | 'done';
 
@@ -159,18 +160,21 @@ export default async function LeagueHeader({ leagueId }: { leagueId: string }) {
           !!dbUser?.sleeperUserId &&
           String(league.sleeperUserId).trim() === String(dbUser.sleeperUserId).trim();
 
-    // Fetch dues status for this member
-    const dues = session?.user?.id ? await prisma.leagueDues.findFirst({
-        where:  { leagueName: { equals: league.leagueName, mode: 'insensitive' }, season: league.season },
+    // Fetch dues status for this member. See getLeagueDues.ts — leagueName
+    // matching must tolerate whitespace drift, not just casing.
+    const duesCandidates = session?.user?.id ? await prisma.leagueDues.findMany({
+        where:  { season: league.season },
         select: {
-            id:      true,
+            id:         true,
+            leagueName: true,
             members: {
                 where:  { userId: session.user.id },
                 select: { duesStatus: true },
                 take:   1,
             },
         },
-    }) : null;
+    }) : [];
+    const dues = duesCandidates.find(d => normalizeLeagueName(d.leagueName) === normalizeLeagueName(league.leagueName)) ?? null;
 
     const memberStatus  = dues?.members?.[0]?.duesStatus ?? null;
     const duesPaid      = memberStatus === 'paid';

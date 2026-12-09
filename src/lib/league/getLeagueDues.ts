@@ -2,6 +2,7 @@ import { notFound, redirect } from 'next/navigation';
 import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { getLeagueUsers } from '@/lib/sleeper';
+import { normalizeLeagueName } from '@/lib/normalizeLeagueName';
 
 export type LeagueDuesData = {
     league: {
@@ -56,13 +57,15 @@ export async function getLeagueDues(id: string): Promise<LeagueDuesData> {
 
     const mySleeperUserId = dbUser?.sleeperUserId ?? league.sleeperUserId ?? null;
 
-    const dues = await prisma.leagueDues.findFirst({
-        where: {
-            leagueName: { equals: league.leagueName, mode: 'insensitive' },
-            season:     league.season,
-        },
+    // Matching leagueName case-insensitively still misses stray/doubled
+    // whitespace drift between a Sleeper-synced League.leagueName and a
+    // commissioner-typed LeagueDues.leagueName — fetch this season's
+    // candidates and compare normalized (see normalizeLeagueName.ts).
+    const duesCandidates = await prisma.leagueDues.findMany({
+        where: { season: league.season },
         select: {
             id:              true,
+            leagueName:      true,
             commissionerId:  true,
             buyInAmount:     true,
             teamCount:       true,
@@ -76,6 +79,7 @@ export async function getLeagueDues(id: string): Promise<LeagueDuesData> {
             },
         },
     });
+    const dues = duesCandidates.find(d => normalizeLeagueName(d.leagueName) === normalizeLeagueName(league.leagueName));
 
     // Commissioner check
     let isCommissioner = dues?.commissionerId === session.user.id;
