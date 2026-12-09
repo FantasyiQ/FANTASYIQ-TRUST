@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
 import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
+import { normalizeLeagueName } from '@/lib/normalizeLeagueName';
 import FutureDuesClient from './FutureDuesClient';
 
 export default async function FutureDuesPage({ params }: { params: Promise<{ duesId: string }> }) {
@@ -36,25 +37,25 @@ export default async function FutureDuesPage({ params }: { params: Promise<{ due
     if (!dues) notFound();
     if (dues.commissionerId !== user.id) redirect('/dashboard/commissioner/dues');
 
-    // Fetch any follow-on trackers for the same league+commissioner (future seasons)
+    // Fetch any follow-on trackers for the same league+commissioner (future seasons).
+    // Compare normalized, not Prisma `equals` — see normalizeLeagueName.ts; a
+    // sibling tracker created via a different flow can carry whitespace drift.
     const baseYear = parseInt(dues.season) || new Date().getFullYear();
     const futureSeasonsToCheck = [String(baseYear + 1), String(baseYear + 2), String(baseYear + 3)];
-    const followOnTrackers = await prisma.leagueDues.findMany({
-        where: {
-            commissionerId: user.id,
-            leagueName: dues.leagueName,
-            season: { in: futureSeasonsToCheck },
-        },
-        select: { id: true, season: true },
+    const commissionerTrackers = await prisma.leagueDues.findMany({
+        where: { commissionerId: user.id, id: { not: duesId } },
+        select: { id: true, season: true, leagueName: true },
     });
-    const futureTrackers = followOnTrackers.map(t => ({ id: t.id, season: t.season }));
+    const siblingTrackers = commissionerTrackers.filter(
+        t => normalizeLeagueName(t.leagueName) === normalizeLeagueName(dues.leagueName),
+    );
+    const futureTrackers = siblingTrackers
+        .filter(t => futureSeasonsToCheck.includes(t.season))
+        .map(t => ({ id: t.id, season: t.season }));
 
     // Also fetch obligations logged on sibling trackers for the current season
     // (e.g. pre-pays created on the 2025 tracker for season 2027 should show on the 2027 tracker)
-    const siblingTrackerIds = (await prisma.leagueDues.findMany({
-        where: { commissionerId: user.id, leagueName: dues.leagueName, id: { not: duesId } },
-        select: { id: true },
-    })).map(t => t.id);
+    const siblingTrackerIds = siblingTrackers.map(t => t.id);
 
     const siblingObligations = siblingTrackerIds.length > 0
         ? await prisma.futureDuesObligation.findMany({

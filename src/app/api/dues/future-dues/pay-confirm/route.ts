@@ -3,6 +3,7 @@ import { redirect } from 'next/navigation';
 import { prisma } from '@/lib/prisma';
 import { stripe } from '@/lib/stripe';
 import { isPlatformOwnedLeague } from '@/lib/dues-payout-guard';
+import { normalizeLeagueName } from '@/lib/normalizeLeagueName';
 
 export async function GET(request: NextRequest): Promise<never> {
     const { searchParams } = request.nextUrl;
@@ -46,15 +47,15 @@ export async function GET(request: NextRequest): Promise<never> {
                     },
                 });
 
-                // Credit the future season's tracker pot if it exists
-                const futureTracker = await prisma.leagueDues.findFirst({
-                    where: {
-                        commissionerId: obligation.leagueDues.commissionerId,
-                        leagueName:     obligation.leagueDues.leagueName,
-                        season:         obligation.season,
-                    },
-                    select: { id: true, potTotal: true },
+                // Credit the future season's tracker pot if it exists. Compare
+                // normalized, not Prisma `equals` — see normalizeLeagueName.ts.
+                const futureTrackerCandidates = await prisma.leagueDues.findMany({
+                    where: { commissionerId: obligation.leagueDues.commissionerId, season: obligation.season },
+                    select: { id: true, leagueName: true, potTotal: true },
                 });
+                const futureTracker = futureTrackerCandidates.find(
+                    t => normalizeLeagueName(t.leagueName) === normalizeLeagueName(obligation.leagueDues.leagueName),
+                );
                 if (futureTracker) {
                     await prisma.leagueDues.update({
                         where: { id: futureTracker.id },

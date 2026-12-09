@@ -2,6 +2,7 @@ import type { NextRequest } from 'next/server';
 import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { checkMutationLimit, getClientIp } from '@/lib/ratelimit';
+import { normalizeLeagueName } from '@/lib/normalizeLeagueName';
 
 async function getCommissioner(email: string) {
     return prisma.user.findUnique({ where: { email }, select: { id: true } });
@@ -118,16 +119,18 @@ export async function PATCH(request: NextRequest): Promise<Response> {
         include: { member: { select: { displayName: true, teamName: true } } },
     });
 
-    // Credit the future season's tracker pot if it exists
+    // Credit the future season's tracker pot if it exists. Compare
+    // normalized, not Prisma `equals` — see normalizeLeagueName.ts; the
+    // future tracker may have been created via a different flow with
+    // drifted whitespace, which would silently skip the pot credit.
     if (obligation.status !== 'paid') {
-        const futureTracker = await prisma.leagueDues.findFirst({
-            where: {
-                commissionerId: obligation.leagueDues.commissionerId,
-                leagueName:     obligation.leagueDues.leagueName,
-                season:         obligation.season,
-            },
-            select: { id: true, potTotal: true },
+        const futureTrackerCandidates = await prisma.leagueDues.findMany({
+            where: { commissionerId: obligation.leagueDues.commissionerId, season: obligation.season },
+            select: { id: true, leagueName: true, potTotal: true },
         });
+        const futureTracker = futureTrackerCandidates.find(
+            t => normalizeLeagueName(t.leagueName) === normalizeLeagueName(obligation.leagueDues.leagueName),
+        );
         if (futureTracker) {
             await prisma.leagueDues.update({
                 where: { id: futureTracker.id },
