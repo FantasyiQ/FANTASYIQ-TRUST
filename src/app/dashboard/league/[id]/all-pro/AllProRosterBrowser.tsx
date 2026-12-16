@@ -29,8 +29,8 @@ export default function AllProRosterBrowser({ teams }: { teams: AllProTeamLineup
                 </select>
             </div>
             <div className="divide-y divide-gray-800">
-                {selected.slots.map(slot => (
-                    <div key={slot.category} className="px-5 py-3 flex items-center justify-between gap-4">
+                {selected.slots.map((slot, i) => (
+                    <div key={`${slot.category}-${i}`} className="px-5 py-3 flex items-center justify-between gap-4">
                         <div className="w-14 shrink-0">
                             <span className="text-[10px] font-bold uppercase tracking-wider text-[#D4AF37] bg-[#D4AF37]/10 rounded px-2 py-1">
                                 {slot.category}

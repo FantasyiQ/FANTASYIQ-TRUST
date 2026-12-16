@@ -56,7 +56,14 @@ export async function getAllProTeam(
     espnS2:          string,
     swid:            string,
 ): Promise<AllProResult> {
-    const categories = [...new Set(rosterPositions.filter(p => !BENCH_SLOTS.has(p)))];
+    // Keep duplicate slots (e.g. two RB spots, two WR spots) instead of collapsing
+    // them into one category — a team that starts 2 RBs needs 2 RB slots filled.
+    const slotCounts = new Map<string, number>();
+    for (const p of rosterPositions) {
+        if (BENCH_SLOTS.has(p)) continue;
+        slotCounts.set(p, (slotCounts.get(p) ?? 0) + 1);
+    }
+    const categories = [...slotCounts.keys()];
 
     const settings = await getEspnLeagueSettings(leagueId, season, espnS2, swid);
     const weeksCounted = Math.max(0, Math.min(MAX_WEEK, settings.status?.currentMatchupPeriod ?? 0));
@@ -98,16 +105,17 @@ export async function getAllProTeam(
         // of his bigger game.
         const sorted = [...bucket.candidates].sort((a, b) => b.points - a.points);
 
-        const filledCategories = new Set<string>();
-        const usedPlayers      = new Set<number>();
+        const remaining  = new Map(slotCounts);
+        const totalSlots = categories.reduce((sum, cat) => sum + (slotCounts.get(cat) ?? 0), 0);
+        const usedPlayers = new Set<number>();
         const slots: AllProSlot[] = [];
 
         for (const c of sorted) {
-            if (filledCategories.size === categories.length) break;
-            if (filledCategories.has(c.category)) continue;
+            if (slots.length === totalSlots) break;
+            if ((remaining.get(c.category) ?? 0) === 0) continue;
             if (usedPlayers.has(c.playerId)) continue;
 
-            filledCategories.add(c.category);
+            remaining.set(c.category, remaining.get(c.category)! - 1);
             usedPlayers.add(c.playerId);
             slots.push({ category: c.category, playerId: c.playerId, playerName: c.playerName, points: c.points, week: c.week });
         }
