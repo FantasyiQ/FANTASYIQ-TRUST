@@ -13,24 +13,20 @@ export interface AllProSlot {
     playerName: string;
     points:     number;
     week:       number;
-    teamId:     number;
-    teamName:   string;
-    ownerName:  string | null;
 }
 
-export interface AllProOwnerStanding {
-    teamId:    number;
-    teamName:  string;
-    ownerName: string | null;
-    slotsWon:  number;
+export interface AllProTeamLineup {
+    teamId:      number;
+    teamName:    string;
+    ownerName:   string | null;
+    slots:       AllProSlot[]; // this team's own best started game at each position
     totalPoints: number;
 }
 
 export interface AllProResult {
     weeksCounted: number;
-    slots:        AllProSlot[];   // one per starting position category, empty entries omitted
-    standings:    AllProOwnerStanding[]; // sorted by totalPoints desc
-    winner:       AllProOwnerStanding | null;
+    teams:        AllProTeamLineup[]; // every team in the league, sorted by totalPoints desc
+    winner:       AllProTeamLineup | null;
 }
 
 interface Candidate {
@@ -45,12 +41,13 @@ interface Candidate {
 }
 
 /**
- * Builds the "All-Pro Team" for a league — one representative per starting
- * roster position, taken from whichever started player at that slot posted
- * the single highest score anywhere in the league across weeks 1-14. No
- * player can fill more than one slot; ties for a player's best game across
- * two categories are resolved in favor of his higher-scoring slot via a
- * single global sort (see assignment loop below), not per-category order.
+ * Builds each team's own "All-Pro lineup" — independently, per team, the
+ * single highest-scoring started game at each position across weeks 1-14
+ * (no player can fill more than one slot on the same team's lineup — this
+ * only matters intra-team, e.g. one RB's best outing landing in both the RB
+ * slot and the FLEX slot). Teams are then ranked by their own lineup's total
+ * points; the top team wins the award. This does NOT compare individual
+ * slots across teams — every team fills its own 7 slots independently.
  */
 export async function getAllProTeam(
     leagueId:        string, // real ESPN league id
@@ -64,16 +61,22 @@ export async function getAllProTeam(
     const settings = await getEspnLeagueSettings(leagueId, season, espnS2, swid);
     const weeksCounted = Math.max(0, Math.min(MAX_WEEK, settings.status?.currentMatchupPeriod ?? 0));
 
-    const candidates: Candidate[] = [];
+    const candidatesByTeam = new Map<number, { teamName: string; ownerName: string | null; candidates: Candidate[] }>();
 
     for (let week = 1; week <= weeksCounted; week++) {
         const raw   = await getEspnWeekRoster(leagueId, season, week, espnS2, swid);
         const teams = normalizeEspnWeekRoster(raw, week);
 
         for (const team of teams) {
+            let bucket = candidatesByTeam.get(team.teamId);
+            if (!bucket) {
+                bucket = { teamName: team.name, ownerName: team.ownerName, candidates: [] };
+                candidatesByTeam.set(team.teamId, bucket);
+            }
+
             for (const player of team.roster) {
                 if (!categories.includes(player.lineupSlot)) continue; // bench/IR or a slot this league doesn't have
-                candidates.push({
+                bucket.candidates.push({
                     category:   player.lineupSlot,
                     playerId:   player.playerId,
                     playerName: player.fullName,
@@ -87,48 +90,45 @@ export async function getAllProTeam(
         }
     }
 
-    // Global greedy assignment: highest individual performance anywhere
-    // wins its category first, so a conflict (one player qualifying for two
-    // categories) always resolves in favor of his bigger game.
-    candidates.sort((a, b) => b.points - a.points);
+    const teamLineups: AllProTeamLineup[] = [];
 
-    const filledCategories = new Set<string>();
-    const usedPlayers      = new Set<number>();
-    const slots: AllProSlot[] = [];
+    for (const [teamId, bucket] of candidatesByTeam) {
+        // Highest individual game first, so a conflict (one player's best
+        // game qualifying for two of this team's slots) resolves in favor
+        // of his bigger game.
+        const sorted = [...bucket.candidates].sort((a, b) => b.points - a.points);
 
-    for (const c of candidates) {
-        if (filledCategories.size === categories.length) break;
-        if (filledCategories.has(c.category)) continue;
-        if (usedPlayers.has(c.playerId)) continue;
+        const filledCategories = new Set<string>();
+        const usedPlayers      = new Set<number>();
+        const slots: AllProSlot[] = [];
 
-        filledCategories.add(c.category);
-        usedPlayers.add(c.playerId);
-        slots.push({ ...c });
-    }
+        for (const c of sorted) {
+            if (filledCategories.size === categories.length) break;
+            if (filledCategories.has(c.category)) continue;
+            if (usedPlayers.has(c.playerId)) continue;
 
-    const standingsByTeam = new Map<number, AllProOwnerStanding>();
-    for (const slot of slots) {
-        const existing = standingsByTeam.get(slot.teamId);
-        if (existing) {
-            existing.slotsWon    += 1;
-            existing.totalPoints += slot.points;
-        } else {
-            standingsByTeam.set(slot.teamId, {
-                teamId:      slot.teamId,
-                teamName:    slot.teamName,
-                ownerName:   slot.ownerName,
-                slotsWon:    1,
-                totalPoints: slot.points,
-            });
+            filledCategories.add(c.category);
+            usedPlayers.add(c.playerId);
+            slots.push({ category: c.category, playerId: c.playerId, playerName: c.playerName, points: c.points, week: c.week });
         }
+
+        // Keep category order consistent with the league's roster positions
+        slots.sort((a, b) => categories.indexOf(a.category) - categories.indexOf(b.category));
+
+        teamLineups.push({
+            teamId,
+            teamName:    bucket.teamName,
+            ownerName:   bucket.ownerName,
+            slots,
+            totalPoints: slots.reduce((sum, s) => sum + s.points, 0),
+        });
     }
 
-    const standings = [...standingsByTeam.values()].sort((a, b) => b.totalPoints - a.totalPoints);
+    teamLineups.sort((a, b) => b.totalPoints - a.totalPoints);
 
     return {
         weeksCounted,
-        slots: categories.map(cat => slots.find(s => s.category === cat)).filter((s): s is AllProSlot => !!s),
-        standings,
-        winner: standings[0] ?? null,
+        teams:  teamLineups,
+        winner: teamLineups[0] ?? null,
     };
 }
