@@ -5,6 +5,7 @@ import { notFound, redirect } from 'next/navigation';
 import { auth }   from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { getAllProTeam } from '@/lib/allpro/getAllProTeam';
+import AllProRosterBrowser from './AllProRosterBrowser';
 
 export default async function AllProTeamPage({
     params,
@@ -99,33 +100,8 @@ export default async function AllProTeamPage({
                         </div>
                     )}
 
-                    {/* Winner's own best lineup */}
-                    {winner && (
-                        <div className="bg-gray-900 border border-gray-800 rounded-xl overflow-hidden">
-                            <div className="px-5 py-4 border-b border-gray-800">
-                                <p className="text-sm font-semibold text-white">{winner.teamName}&apos;s Best Lineup</p>
-                                <p className="text-xs text-gray-600">Their own highest started performance at each position, weeks 1–{weeksCounted}</p>
-                            </div>
-                            <div className="divide-y divide-gray-800">
-                                {winner.slots.map(slot => (
-                                    <div key={slot.category} className="px-5 py-3 flex items-center justify-between gap-4">
-                                        <div className="w-14 shrink-0">
-                                            <span className="text-[10px] font-bold uppercase tracking-wider text-[#D4AF37] bg-[#D4AF37]/10 rounded px-2 py-1">
-                                                {slot.category}
-                                            </span>
-                                        </div>
-                                        <div className="min-w-0 flex-1">
-                                            <p className="text-sm text-white font-medium truncate">{slot.playerName}</p>
-                                            <p className="text-xs text-gray-600 truncate">Week {slot.week}</p>
-                                        </div>
-                                        <div className="text-right shrink-0">
-                                            <p className="text-lg font-bold text-white tabular-nums">{slot.points.toFixed(1)}</p>
-                                        </div>
-                                    </div>
-                                ))}
-                            </div>
-                        </div>
-                    )}
+                    {/* Browse any owner's best lineup */}
+                    <AllProRosterBrowser teams={teams} />
 
                     {/* Standings — every team's own best-lineup total, ranked */}
                     <div className="bg-gray-900 border border-gray-800 rounded-xl overflow-hidden">
