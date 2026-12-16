@@ -58,7 +58,12 @@ export default async function LeagueLayout({
             <ScrollToTopOnNavigate />
             <div className="flex flex-col gap-6 max-w-5xl mx-auto">
                 <LeagueHeader leagueId={id} />
-                <LeagueTabs leagueId={id} isCommissioner={league.isCommissioner} isDynasty={league.isDynasty} />
+                <LeagueTabs
+                    leagueId={id}
+                    isCommissioner={league.isCommissioner}
+                    isDynasty={league.isDynasty}
+                    showAllPro={league.leagueId === '350564'} // Omaha DCC 19's only — custom league bylaws, not a platform-wide feature
+                />
                 <div className="mt-6">
                     {children}
                 </div>

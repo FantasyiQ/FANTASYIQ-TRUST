@@ -21,7 +21,7 @@ function Tab({ href, label }: { href: string; label: string }) {
     );
 }
 
-export default function LeagueTabs({ leagueId, isDynasty = true }: { leagueId: string; isCommissioner: boolean; isDynasty?: boolean }) {
+export default function LeagueTabs({ leagueId, isDynasty = true, showAllPro = false }: { leagueId: string; isCommissioner: boolean; isDynasty?: boolean; showAllPro?: boolean }) {
     return (
         <nav className="flex gap-4 border-b border-gray-800 pb-2 overflow-x-auto" style={{ WebkitOverflowScrolling: 'touch', scrollbarWidth: 'none' }}>
             {isDynasty && (
@@ -36,6 +36,9 @@ export default function LeagueTabs({ leagueId, isDynasty = true }: { leagueId: s
             <Tab href={`/dashboard/league/${leagueId}/draft`}         label="Draft War Room"   />
             <Tab href={`/dashboard/league/${leagueId}/commissioner`}  label="Commissioner Hub" />
             <Tab href={`/dashboard/league/${leagueId}/dfs`}           label="Weekly DFS"       />
+            {showAllPro && (
+                <Tab href={`/dashboard/league/${leagueId}/all-pro`}   label="All-Pro Team"     />
+            )}
         </nav>
     );
 }

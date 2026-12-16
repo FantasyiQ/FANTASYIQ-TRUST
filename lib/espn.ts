@@ -308,6 +308,70 @@ export async function getEspnMatchups(
 }
 
 /**
+ * Fetches each team's roster AS IT WAS SET for a given past scoring period —
+ * ESPN returns historical lineupSlotId per player when scoringPeriodId is
+ * combined with mRoster, not just the player's current/default slot.
+ * Confirmed live: the same player's lineupSlotId differs week to week on this
+ * call (e.g. a RB slot one week, BN the next), which is what makes it usable
+ * to reconstruct "who started where" for a past week rather than today.
+ */
+export async function getEspnWeekRoster(
+    leagueId: string, season: number, week: number, espnS2: string, swid: string,
+): Promise<EspnLeagueSettings> {
+    return withRetry(() => espnFetch<EspnLeagueSettings>(
+        `/seasons/${season}/segments/0/leagues/${leagueId}?view=mTeam&view=mRoster&scoringPeriodId=${week}`,
+        espnS2, swid,
+    ));
+}
+
+export interface EspnWeekRosterPlayer {
+    playerId:   number;
+    fullName:   string;
+    position:   string; // QB, RB, WR, TE, K, DEF
+    lineupSlot: string; // the slot started THAT week: QB, RB, WR, TE, FLEX, K, DEF, BN, IR
+    points:     number; // actual applied points for that week
+}
+
+export interface EspnWeekRosterTeam {
+    teamId:    number;
+    name:      string;
+    ownerId:   string | null;
+    ownerName: string | null;
+    roster:    EspnWeekRosterPlayer[];
+}
+
+export function normalizeEspnWeekRoster(raw: EspnLeagueSettings, week: number): EspnWeekRosterTeam[] {
+    const memberMap = new Map<string, string>();
+    for (const m of (raw.members ?? [])) {
+        if (m.id && m.displayName) memberMap.set(m.id, m.displayName);
+    }
+
+    return (raw.teams ?? []).map((t): EspnWeekRosterTeam => {
+        const ownerId   = t.owners?.[0] ?? null;
+        const ownerName = ownerId ? (memberMap.get(ownerId) ?? null) : null;
+        const rawName   = `${t.location ?? ''} ${t.nickname ?? ''}`.trim();
+        return {
+            teamId:    t.id,
+            name:      rawName || ownerName || `Team ${t.id}`,
+            ownerId,
+            ownerName,
+            roster: (t.roster?.entries ?? []).map((e): EspnWeekRosterPlayer => {
+                const weekStat = e.playerPoolEntry?.player?.stats?.find(
+                    s => s.scoringPeriodId === week && s.statSourceId === 0
+                );
+                return {
+                    playerId:   e.playerId,
+                    fullName:   e.playerPoolEntry?.player?.fullName ?? 'Unknown',
+                    position:   POSITION_MAP[e.playerPoolEntry?.player?.defaultPositionId] ?? 'N/A',
+                    lineupSlot: SLOT_MAP[e.lineupSlotId] ?? String(e.lineupSlotId),
+                    points:     weekStat?.appliedTotal ?? 0,
+                };
+            }),
+        };
+    });
+}
+
+/**
  * Single call that fetches settings + teams + rosters + current week matchups.
  * Minimizes round-trips by combining ESPN views.
  */
