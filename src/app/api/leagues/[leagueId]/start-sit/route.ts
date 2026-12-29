@@ -1,5 +1,5 @@
 // POST /api/leagues/[leagueId]/start-sit
-// Body: { playerAId, playerBId, week? }
+// Body: { playerIds: string[] (2-4), week? }
 
 import { type NextRequest } from 'next/server';
 import { auth } from '@/lib/auth';
@@ -40,21 +40,19 @@ export interface SlotInfo {
     label: string;
 }
 
-export interface WinProbImpact {
-    winProbA: number;
-    winProbB: number;
-    impact:   number;  // winProbA - winProbB (positive = A is better)
+export interface WinProbEntry {
+    playerId: string;
+    winProb:  number;
 }
 
 export interface StartSitResult {
-    winner:        'playerA' | 'playerB' | 'toss-up';
-    confidence:    number;
-    delta:         number;
-    playerA:       StartSitPlayer;
-    playerB:       StartSitPlayer;
-    slotInfo:      SlotInfo;
-    winProbImpact: WinProbImpact | null;
-    explanation:   string[];
+    players:        StartSitPlayer[]; // same order as submitted playerIds
+    winnerId:       string | null;    // best-projected player's id, or null if top two are a toss-up
+    confidence:     number;           // confidence of the #1 pick over the #2 pick
+    delta:          number;           // #1 proj minus #2 proj
+    slotInfo:       SlotInfo;
+    winProbImpacts: WinProbEntry[] | null;
+    explanation:    string[];
 }
 
 // ── Flex eligibility ──────────────────────────────────────────────────────────
@@ -73,12 +71,21 @@ function isFlexCompatible(posA: string, posB: string, rosterPositions: string[])
     });
 }
 
-function slotCompatibility(posA: string, posB: string, rosterPositions: string[]): SlotInfo {
-    const pA = posA.toUpperCase();
-    const pB = posB.toUpperCase();
-    if (pA === pB) return { type: 'direct', label: `Direct ${pA} matchup` };
-    if (isFlexCompatible(pA, pB, rosterPositions)) return { type: 'flex', label: 'Both FLEX-eligible' };
-    return { type: 'conflict', label: `${pA} vs ${pB} — different roster slots` };
+function isFlexCompatibleMulti(positions: string[], rosterPositions: string[]): boolean {
+    return rosterPositions.some(slot => {
+        const eligible = FLEX_SLOTS[slot];
+        return eligible && positions.every(p => eligible.includes(p));
+    });
+}
+
+function slotCompatibility(positions: string[], rosterPositions: string[]): SlotInfo {
+    const upper   = positions.map(p => p.toUpperCase());
+    const distinct = [...new Set(upper)];
+    if (distinct.length === 1) return { type: 'direct', label: `Direct ${distinct[0]} matchup` };
+    if (isFlexCompatibleMulti(upper, rosterPositions)) {
+        return { type: 'flex', label: upper.length > 2 ? 'All FLEX-eligible' : 'Both FLEX-eligible' };
+    }
+    return { type: 'conflict', label: `${distinct.join(' / ')} — different roster slots` };
 }
 
 // ── Risk calculation ──────────────────────────────────────────────────────────
@@ -119,55 +126,63 @@ function normalCDF(z: number): number {
 // ── Explanation builder ───────────────────────────────────────────────────────
 
 function buildExplanation(
-    pA: StartSitPlayer,
-    pB: StartSitPlayer,
-    delta: number,
-    slotInfo: SlotInfo,
-    winProb: WinProbImpact | null,
+    ranked:         StartSitPlayer[], // sorted best → worst by FiQ projection
+    slotInfo:       SlotInfo,
+    winProbImpacts: WinProbEntry[] | null,
 ): string[] {
     const lines: string[] = [];
-    const winner = delta > 0 ? pA : pB;
-    const loser  = delta > 0 ? pB : pA;
+    const top    = ranked[0]!;
+    const second = ranked[1]!;
+    const delta  = top.proj - second.proj;
 
     if (Math.abs(delta) < 1.0) {
-        lines.push('Projections are nearly identical — this is a close call.');
+        lines.push(ranked.length > 2
+            ? 'Projections are tightly bunched at the top — this is a close call.'
+            : 'Projections are nearly identical — this is a close call.');
     } else {
-        lines.push(`${winner.name} projects ${Math.abs(delta).toFixed(1)} more points this week.`);
+        lines.push(`${top.name} projects ${Math.abs(delta).toFixed(1)} more points than the next-best option (${second.name}) this week.`);
     }
 
-    if (pA.matchup !== pB.matchup) {
-        const favoured = pA.matchup === 'Favorable' ? pA : pB.matchup === 'Favorable' ? pB : null;
-        const tough    = pA.matchup === 'Difficult'  ? pA : pB.matchup === 'Difficult'  ? pB : null;
-        if (favoured) lines.push(`${favoured.name} draws a favorable defensive matchup this week.`);
-        if (tough)    lines.push(`${tough.name} faces a difficult defensive matchup this week.`);
+    const favoured = [...ranked].filter(p => p.matchup === 'Favorable').sort((a, b) => b.proj - a.proj)[0];
+    const tough    = [...ranked].filter(p => p.matchup === 'Difficult').sort((a, b) => b.proj - a.proj)[0];
+    const matchupsDiffer = new Set(ranked.map(p => p.matchup)).size > 1;
+    if (matchupsDiffer && favoured) lines.push(`${favoured.name} draws a favorable defensive matchup this week.`);
+    if (matchupsDiffer && tough && tough.id !== favoured?.id) lines.push(`${tough.name} faces a difficult defensive matchup this week.`);
+
+    const injured = ranked.filter(p => p.injuryStatus);
+    if (injured.length === 1) {
+        lines.push(`${injured[0]!.name} carries injury risk (${injured[0]!.injuryStatus}).`);
+    } else if (injured.length > 1 && injured.length < ranked.length) {
+        lines.push(`${injured.map(p => p.name).join(', ')} carry injury risk this week — monitor game-time reports.`);
+    } else if (injured.length === ranked.length && injured.length > 1) {
+        lines.push('All options carry injury risk this week — monitor game-time reports.');
     }
 
-    if (pA.injuryStatus && !pB.injuryStatus) {
-        lines.push(`${pA.name} carries injury risk (${pA.injuryStatus}).`);
-    } else if (!pA.injuryStatus && pB.injuryStatus) {
-        lines.push(`${pB.name} carries injury risk (${pB.injuryStatus}).`);
-    } else if (pA.injuryStatus && pB.injuryStatus) {
-        lines.push('Both players carry injury risk this week — monitor game-time reports.');
+    if (new Set(ranked.map(p => p.riskLabel)).size > 1) {
+        const safest   = [...ranked].sort((a, b) => a.riskVariance - b.riskVariance)[0]!;
+        const riskiest = [...ranked].sort((a, b) => b.riskVariance - a.riskVariance)[0]!;
+        if (safest.id !== riskiest.id) {
+            lines.push(`${safest.name} is the lower-variance play (${safest.riskLabel} risk) vs ${riskiest.name} (${riskiest.riskLabel} risk).`);
+        }
     }
 
-    if (pA.riskLabel !== pB.riskLabel) {
-        const safer   = pA.riskLabel === 'Low' || (pA.riskLabel === 'Medium' && pB.riskLabel === 'High') ? pA : pB;
-        const riskier = safer === pA ? pB : pA;
-        lines.push(`${safer.name} is the lower-variance play (${safer.riskLabel} risk vs ${riskier.riskLabel} risk).`);
-    }
-
-    if (winProb && Math.abs(winProb.impact) >= 0.01) {
-        const better = winProb.impact > 0 ? pA : pB;
-        const pct    = Math.round(Math.abs(winProb.impact) * 100);
-        lines.push(`Starting ${better.name} improves your win probability by ${pct}% based on this week's matchup.`);
+    if (winProbImpacts && winProbImpacts.length > 0) {
+        const bestWp     = [...winProbImpacts].sort((a, b) => b.winProb - a.winProb)[0]!;
+        const bestPlayer = ranked.find(p => p.id === bestWp.playerId);
+        if (bestPlayer) {
+            const pct = Math.round(bestWp.winProb * 100);
+            lines.push(bestPlayer.id === top.id
+                ? `Starting ${bestPlayer.name} also gives you the highest win probability (${pct}%) this week.`
+                : `Starting ${bestPlayer.name} gives you the highest win probability (${pct}%) based on this week's matchup.`);
+        }
     }
 
     if (slotInfo.type === 'conflict') {
-        lines.push(`Note: ${pA.position} and ${pB.position} occupy different roster slots — verify both are eligible for your open slot.`);
+        lines.push(`Note: ${slotInfo.label.replace(' — different roster slots', '')} occupy different roster slots — verify eligibility for your open slot(s).`);
     }
 
     if (lines.length < 3 && Math.abs(delta) < 3.0 && Math.abs(delta) >= 1.0) {
-        lines.push(`The gap is small enough that game-time injury updates could flip this decision.`);
+        lines.push('The gap is small enough that game-time injury updates could flip this decision.');
     }
 
     return lines;
@@ -197,11 +212,12 @@ export async function POST(
     if (!session?.user?.id) return Response.json({ error: 'Unauthorized' }, { status: 401 });
 
     const { leagueId: dbLeagueId } = await params;
-    const body = await request.json() as { playerAId?: string; playerBId?: string; week?: number };
-    const { playerAId, playerBId } = body;
+    const body = await request.json() as { playerIds?: string[]; week?: number };
+    const playerIds = [...new Set((body.playerIds ?? []).filter((id): id is string => !!id))];
 
-    if (!playerAId || !playerBId)    return Response.json({ error: 'playerAId and playerBId are required' }, { status: 400 });
-    if (playerAId === playerBId)     return Response.json({ error: 'Select two different players' }, { status: 400 });
+    if (playerIds.length < 2 || playerIds.length > 4) {
+        return Response.json({ error: 'Select between 2 and 4 players to compare' }, { status: 400 });
+    }
 
     // ── Load league ───────────────────────────────────────────────────────────
     const league = await prisma.league.findUnique({
@@ -243,14 +259,14 @@ export async function POST(
     // ── Scoring settings ─────────────────────────────────────────────────────
     const scoringSettings = league.scoringSettings as Record<string, number> | null;
 
-    // ── Fetch both players ────────────────────────────────────────────────────
+    // ── Fetch all players ─────────────────────────────────────────────────────
     const [players, projections, opponentByTeam, defenseRanking] = await Promise.all([
         prisma.sleeperPlayer.findMany({
-            where:  { playerId: { in: [playerAId, playerBId] } },
+            where:  { playerId: { in: playerIds } },
             select: { playerId: true, fullName: true, position: true, team: true, injuryStatus: true },
         }),
         prisma.playerProjection.findMany({
-            where:  { season, week, playerId: { in: [playerAId, playerBId] } },
+            where:  { season, week, playerId: { in: playerIds } },
             select: { playerId: true, pointsPpr: true, pointsStd: true, pointsHalfPpr: true, rawProjection: true },
         }),
         getWeekOpponents(season, week),
@@ -263,9 +279,9 @@ export async function POST(
         computeRealProjectedPoints(p.rawProjection as Record<string, number> | null, scoringSettings, p, league.scoringType),
     ]));
 
-    const infoA = playerMap.get(playerAId);
-    const infoB = playerMap.get(playerBId);
-    if (!infoA || !infoB) return Response.json({ error: 'One or both players not found' }, { status: 404 });
+    for (const id of playerIds) {
+        if (!playerMap.has(id)) return Response.json({ error: 'One or more players not found' }, { status: 404 });
+    }
 
     type PlayerInfo = { playerId: string; fullName: string | null; position: string | null; team: string | null; injuryStatus: string | null };
 
@@ -289,19 +305,20 @@ export async function POST(
         };
     }
 
-    const pA = buildPlayer(infoA, projMap.get(playerAId) ?? 0);
-    const pB = buildPlayer(infoB, projMap.get(playerBId) ?? 0);
+    const built = playerIds.map(id => buildPlayer(playerMap.get(id)!, projMap.get(id) ?? 0));
 
-    const delta      = Math.round((pA.proj - pB.proj) * 100) / 100;
+    const ranked = [...built].sort((a, b) => b.proj - a.proj);
+    const top    = ranked[0]!;
+    const second = ranked[1]!;
+    const delta      = Math.round((top.proj - second.proj) * 100) / 100;
     const confidence = Math.round(normalCDF(delta / 3.0) * 100) / 100;
-    const winner: StartSitResult['winner'] =
-        Math.abs(delta) < 0.5 ? 'toss-up' : delta > 0 ? 'playerA' : 'playerB';
+    const winnerId   = Math.abs(delta) < 0.5 ? null : top.id;
 
     // ── Slot compatibility ────────────────────────────────────────────────────
-    const slotInfo = slotCompatibility(pA.position, pB.position, league.rosterPositions);
+    const slotInfo = slotCompatibility(built.map(p => p.position), league.rosterPositions);
 
     // ── Win probability impact (Sleeper leagues only) ─────────────────────────
-    let winProbImpact: WinProbImpact | null = null;
+    let winProbImpacts: WinProbEntry[] | null = null;
 
     if (league.platform === 'sleeper') {
         try {
@@ -327,12 +344,11 @@ export async function POST(
                     );
 
                     if (userMatchup && oppMatchup) {
-                        // Collect all player IDs across both rosters + both candidates
+                        // Collect all player IDs across both rosters + every candidate
                         const allIds = new Set([
                             ...userMatchup.starters.filter(id => id !== '0'),
                             ...oppMatchup.starters.filter(id => id !== '0'),
-                            playerAId,
-                            playerBId,
+                            ...playerIds,
                         ]);
 
                         const [allProjs, allInfo] = await Promise.all([
@@ -422,20 +438,13 @@ export async function POST(
                             };
                         }
 
-                        const teamWithA = userTeamWith(playerAId, infoA);
-                        const teamWithB = userTeamWith(playerBId, infoB);
-
-                        const marginA = teamWithA.totalProj - oppTotalProj;
-                        const marginB = teamWithB.totalProj - oppTotalProj;
-
-                        const wpA = Math.round(winProbability(marginA, teamWithA.variance, oppVariance) * 1000) / 1000;
-                        const wpB = Math.round(winProbability(marginB, teamWithB.variance, oppVariance) * 1000) / 1000;
-
-                        winProbImpact = {
-                            winProbA: wpA,
-                            winProbB: wpB,
-                            impact:   Math.round((wpA - wpB) * 1000) / 1000,
-                        };
+                        winProbImpacts = playerIds.map(id => {
+                            const info   = playerMap.get(id)!;
+                            const team   = userTeamWith(id, info);
+                            const margin = team.totalProj - oppTotalProj;
+                            const wp     = Math.round(winProbability(margin, team.variance, oppVariance) * 1000) / 1000;
+                            return { playerId: id, winProb: wp };
+                        });
                     }
                 }
             }
@@ -443,14 +452,13 @@ export async function POST(
     }
 
     const result: StartSitResult = {
-        winner,
+        players: built,
+        winnerId,
         confidence,
         delta,
-        playerA:       pA,
-        playerB:       pB,
         slotInfo,
-        winProbImpact,
-        explanation:   buildExplanation(pA, pB, delta, slotInfo, winProbImpact),
+        winProbImpacts,
+        explanation: buildExplanation(ranked, slotInfo, winProbImpacts),
     };
 
     return Response.json(result);
