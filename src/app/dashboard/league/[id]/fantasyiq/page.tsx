@@ -155,33 +155,49 @@ export default async function FantasyiQHubPage({ params }: { params: Promise<{ i
                 pairs.get(m.matchup_id)!.push(m);
             }
 
+            const makeSlot = (raw: SleeperMatchupFull): RosterSlot => {
+                const starterIds: string[] = [];
+                const starterSlots: string[] = [];
+                (raw.starters ?? []).forEach((pid, i) => {
+                    if (pid === '0') return;
+                    starterIds.push(pid);
+                    starterSlots.push(starterSlotArr[i] ?? '');
+                });
+                return {
+                    rosterId:  raw.roster_id,
+                    teamName:  teamDisplayName(raw.roster_id),
+                    username:  teamUsername(raw.roster_id),
+                    avatar:    teamAvatar(raw.roster_id),
+                    starters:  starterIds,
+                    starterSlots,
+                    players:   raw.players ?? [],
+                    livePts:   raw.custom_points ?? raw.points,
+                    playerPts: raw.players_points ?? {},
+                };
+            };
+
+            // Build every roster's own team projection up front — independent of
+            // whether Sleeper has posted this week's matchup_id pairings yet.
+            // Sleeper frequently leaves matchup_id null for a day or two into a
+            // new week (especially reseeded playoff weeks), which previously
+            // meant Waiver Wire Intelligence / Optimized Lineups / Roster
+            // Intelligence showed nothing at all until pairings appeared — even
+            // though a team's own optimal lineup and waiver gains never actually
+            // depended on knowing its opponent.
+            const rosterProjections = new Map<number, TeamProjection>();
+            for (const raw of rawMatchups) {
+                rosterProjections.set(
+                    raw.roster_id,
+                    assembleTeamProjection(makeSlot(raw), projByPlayer, playerInfo, opponentByTeam, defenseRanking, gameCompletionByTeam),
+                );
+            }
+
             for (const [matchupId, pair] of pairs) {
                 const [rawA, rawB] = pair;
                 if (!rawA || !rawB) continue;
 
-                const makeSlot = (raw: SleeperMatchupFull): RosterSlot => {
-                    const starterIds: string[] = [];
-                    const starterSlots: string[] = [];
-                    (raw.starters ?? []).forEach((pid, i) => {
-                        if (pid === '0') return;
-                        starterIds.push(pid);
-                        starterSlots.push(starterSlotArr[i] ?? '');
-                    });
-                    return {
-                        rosterId:  raw.roster_id,
-                        teamName:  teamDisplayName(raw.roster_id),
-                        username:  teamUsername(raw.roster_id),
-                        avatar:    teamAvatar(raw.roster_id),
-                        starters:  starterIds,
-                        starterSlots,
-                        players:   raw.players ?? [],
-                        livePts:   raw.custom_points ?? raw.points,
-                        playerPts: raw.players_points ?? {},
-                    };
-                };
-
-                const teamA = assembleTeamProjection(makeSlot(rawA), projByPlayer, playerInfo, opponentByTeam, defenseRanking, gameCompletionByTeam);
-                const teamB = assembleTeamProjection(makeSlot(rawB), projByPlayer, playerInfo, opponentByTeam, defenseRanking, gameCompletionByTeam);
+                const teamA = rosterProjections.get(rawA.roster_id)!;
+                const teamB = rosterProjections.get(rawB.roster_id)!;
 
                 const margin   = teamA.teamProjEnhanced - teamB.teamProjEnhanced;
                 const winProbA = winProbability(margin, teamA.teamVariance, teamB.teamVariance);
@@ -226,7 +242,7 @@ export default async function FantasyiQHubPage({ params }: { params: Promise<{ i
                 });
             }
 
-            const allTeams = matchups.flatMap(m => [m.teamA, m.teamB]);
+            const allTeams = [...rosterProjections.values()];
 
             for (const team of allTeams) {
                 optimizations.push({
